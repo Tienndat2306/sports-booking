@@ -1,0 +1,1545 @@
+package com.huit.sportsbooking.service.booking;
+
+import com.huit.sportsbooking.common.AppException;
+import com.huit.sportsbooking.common.ErrorCode;
+import com.huit.sportsbooking.common.IdGenerator;
+import com.huit.sportsbooking.common.RedisStreamPublisher;
+import com.huit.sportsbooking.common.SseHub;
+import com.huit.sportsbooking.dto.booking.BookingResponse;
+import com.huit.sportsbooking.dto.booking.CancelBookingRequest;
+import com.huit.sportsbooking.dto.booking.CancelBookingResponse;
+import com.huit.sportsbooking.dto.booking.CheckInRequest;
+import com.huit.sportsbooking.dto.booking.ConfirmBookingRequest;
+import com.huit.sportsbooking.dto.booking.CourtScheduleResponse;
+import com.huit.sportsbooking.dto.booking.HoldSlotsRequest;
+import com.huit.sportsbooking.dto.booking.HoldSlotsResponse;
+import com.huit.sportsbooking.dto.booking.PaymentRequest;
+import com.huit.sportsbooking.dto.booking.PaymentResponse;
+import com.huit.sportsbooking.dto.booking.RescheduleBookingRequest;
+import com.huit.sportsbooking.dto.booking.SlotScheduleItem;
+import com.huit.sportsbooking.dto.booking.WaitlistRequest;
+import com.huit.sportsbooking.dto.booking.WaitlistResponse;
+import com.huit.sportsbooking.dto.booking.WalkInBookingRequest;
+import com.huit.sportsbooking.model.cassandra.BookingHistoryByUser;
+import com.huit.sportsbooking.model.cassandra.PaymentByBooking;
+import com.huit.sportsbooking.model.cassandra.PaymentByFacilityDay;
+import com.huit.sportsbooking.model.cassandra.SlotStateByCourtDay;
+import com.huit.sportsbooking.model.enums.BookingStatus;
+import com.huit.sportsbooking.model.mongo.BookingDocument;
+import com.huit.sportsbooking.model.mongo.CategoryDocument;
+import com.huit.sportsbooking.model.mongo.CourtDocument;
+import com.huit.sportsbooking.model.mongo.FacilityDocument;
+import com.huit.sportsbooking.model.mongo.NotificationDocument;
+import com.huit.sportsbooking.model.mongo.PolicyDocument;
+import com.huit.sportsbooking.model.mongo.PriceRuleDocument;
+import com.huit.sportsbooking.model.mongo.UserDocument;
+import com.huit.sportsbooking.model.redis.RedisKeys;
+import com.huit.sportsbooking.repository.cassandra.BookingEventCassandraDao;
+import com.huit.sportsbooking.repository.cassandra.BookingHistoryCassandraDao;
+import com.huit.sportsbooking.repository.cassandra.PaymentCassandraDao;
+import com.huit.sportsbooking.repository.cassandra.SlotStateCassandraDao;
+import com.huit.sportsbooking.repository.mongo.BookingMongoRepository;
+import com.huit.sportsbooking.repository.mongo.CategoryMongoRepository;
+import com.huit.sportsbooking.repository.mongo.CourtMongoRepository;
+import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
+import com.huit.sportsbooking.repository.mongo.NotificationMongoRepository;
+import com.huit.sportsbooking.repository.mongo.PolicyMongoRepository;
+import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
+import com.huit.sportsbooking.repository.mongo.UserMongoRepository;
+import com.huit.sportsbooking.repository.redis.RedisLuaExecutor;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Triển khai nghiệp vụ lõi đặt sân (Thành viên A - Module 2).
+ */
+@Service
+public class BookingServiceImpl implements BookingService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingServiceImpl.class);
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+    private static final Duration SCHEDULE_CACHE_TTL = Duration.ofSeconds(60);
+    private static final LocalTime DEFAULT_OPEN = LocalTime.of(5, 0);
+    private static final LocalTime DEFAULT_CLOSE = LocalTime.of(22, 0);
+    private static final int DEFAULT_SLOT_MINUTES = 60;
+    private static final int DEFAULT_HOLD_MINUTES = 5;
+    private static final int DEFAULT_DEPOSIT_PERCENT = 30;
+    private static final int DEFAULT_GRACE_MINUTES = 15;
+    private static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 60;
+    private static final long HOLD_RATE_LIMIT_MAX_REQUESTS = 10;
+    private static final long PAYMENT_IDEMPOTENCY_TTL_SECONDS = 86_400L;
+
+    private final CourtMongoRepository courtRepo;
+    private final FacilityMongoRepository facilityRepo;
+    private final PriceRuleMongoRepository priceRuleRepo;
+    private final CategoryMongoRepository categoryRepo;
+    private final PolicyMongoRepository policyRepo;
+    private final BookingMongoRepository bookingRepo;
+    private final UserMongoRepository userRepo;
+    private final NotificationMongoRepository notificationRepo;
+    private final SlotStateCassandraDao slotStateDao;
+    private final BookingHistoryCassandraDao bookingHistoryDao;
+    private final BookingEventCassandraDao bookingEventDao;
+    private final PaymentCassandraDao paymentDao;
+    private final RedisLuaExecutor redisLuaExecutor;
+    private final RedisStreamPublisher streamPublisher;
+    private final StringRedisTemplate redisTemplate;
+    private final SseHub sseHub;
+    private final ObjectMapper objectMapper;
+
+    public BookingServiceImpl(CourtMongoRepository courtRepo,
+                              FacilityMongoRepository facilityRepo,
+                              PriceRuleMongoRepository priceRuleRepo,
+                              CategoryMongoRepository categoryRepo,
+                              PolicyMongoRepository policyRepo,
+                              BookingMongoRepository bookingRepo,
+                              UserMongoRepository userRepo,
+                              NotificationMongoRepository notificationRepo,
+                              SlotStateCassandraDao slotStateDao,
+                              BookingHistoryCassandraDao bookingHistoryDao,
+                              BookingEventCassandraDao bookingEventDao,
+                              PaymentCassandraDao paymentDao,
+                              RedisLuaExecutor redisLuaExecutor,
+                              RedisStreamPublisher streamPublisher,
+                              StringRedisTemplate redisTemplate,
+                              SseHub sseHub,
+                              ObjectMapper objectMapper) {
+        this.courtRepo = courtRepo;
+        this.facilityRepo = facilityRepo;
+        this.priceRuleRepo = priceRuleRepo;
+        this.categoryRepo = categoryRepo;
+        this.policyRepo = policyRepo;
+        this.bookingRepo = bookingRepo;
+        this.userRepo = userRepo;
+        this.notificationRepo = notificationRepo;
+        this.slotStateDao = slotStateDao;
+        this.bookingHistoryDao = bookingHistoryDao;
+        this.bookingEventDao = bookingEventDao;
+        this.paymentDao = paymentDao;
+        this.redisLuaExecutor = redisLuaExecutor;
+        this.streamPublisher = streamPublisher;
+        this.redisTemplate = redisTemplate;
+        this.sseHub = sseHub;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public CourtScheduleResponse getCourtSchedule(String courtId, LocalDate day) {
+        LocalDate targetDay = day != null ? day : LocalDate.now(IdGenerator.VN_ZONE);
+        String dayStr = targetDay.toString();
+
+        CourtDocument court = courtRepo.findById(courtId)
+                .orElseThrow(() -> new AppException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy sân với mã: " + courtId));
+
+        String cacheKey = RedisKeys.cacheSchedule(court.getFacilityId(), dayStr);
+        boolean redisAvailable = true;
+        CourtScheduleResponse response = null;
+
+        // 1. Thử đọc lịch nền (Cassandra + giá) từ Redis Hash cache (TTL 60s)
+        try {
+            Object cachedObj = redisTemplate.opsForHash().get(cacheKey, courtId);
+            if (cachedObj instanceof String cachedJson && !cachedJson.isBlank()) {
+                response = objectMapper.readValue(cachedJson, CourtScheduleResponse.class);
+                response.setFromCache(true);
+            }
+        } catch (Exception e) {
+            redisAvailable = false;
+            log.warn("Redis không khả dụng khi đọc cache lịch [{}], fallback sang Cassandra (NFR05): {}",
+                    cacheKey, e.getMessage());
+        }
+
+        // 2. Cache miss hoặc Redis tắt -> truy vấn Cassandra + MongoDB và dựng lưới 17 khung giờ
+        if (response == null) {
+            response = buildBaseScheduleFromSources(court, targetDay, dayStr);
+            response.setFromCache(false);
+
+            if (redisAvailable) {
+                try {
+                    String json = objectMapper.writeValueAsString(response);
+                    redisTemplate.opsForHash().put(cacheKey, courtId, json);
+                    redisTemplate.expire(cacheKey, SCHEDULE_CACHE_TTL);
+                } catch (Exception e) {
+                    redisAvailable = false;
+                    log.warn("Không thể ghi cache lịch Redis [{}] (NFR05): {}", cacheKey, e.getMessage());
+                }
+            }
+        }
+
+        // 3. Phủ trạng thái HELD thời gian thực từ khóa sb:hold:{<court>:<day>}:<HH:mm>
+        if (redisAvailable && response.getSlots() != null && !response.getSlots().isEmpty()) {
+            redisAvailable = overlayActiveHolds(courtId, dayStr, response.getSlots());
+        }
+
+        response.setRedisAvailable(redisAvailable);
+        return response;
+    }
+
+    @Override
+    public HoldSlotsResponse createHold(HoldSlotsRequest request, String userId) {
+        if (request == null || request.getCourtId() == null || request.getCourtId().isBlank()
+                || request.getBookingDate() == null
+                || request.getSlotStarts() == null || request.getSlotStarts().isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Thiếu thông tin bắt buộc (courtId, bookingDate, slotStarts)");
+        }
+
+        List<String> normalizedSlots = normalizeAndValidateSlots(request.getSlotStarts());
+        LocalDate bookingDate = request.getBookingDate();
+        String dayStr = bookingDate.toString();
+
+        // 1. Kiểm tra giới hạn tần suất giữ chỗ bằng Redis Lua (rate_limit.lua)
+        try {
+            long attempts = redisLuaExecutor.incrementRateLimit(
+                    RedisKeys.rateLimitHold(userId), HOLD_RATE_LIMIT_WINDOW_SECONDS);
+            if (attempts > HOLD_RATE_LIMIT_MAX_REQUESTS) {
+                throw new AppException(ErrorCode.RATE_LIMIT_EXCEEDED,
+                        "Bạn thao tác giữ chỗ quá nhanh, vui lòng thử lại sau ít phút");
+            }
+        } catch (AppException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("Không thể kiểm tra rate limit giữ chỗ trên Redis: {}", e.getMessage());
+        }
+
+        // 2. Kiểm tra trạng thái & hạn chế đặt sân của người dùng (nếu có bản ghi trong users)
+        boolean requirePrepay = false;
+        UserDocument user = userRepo.findById(userId).orElse(null);
+        if (user != null) {
+            if ("LOCKED".equalsIgnoreCase(user.getStatus())) {
+                throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn đang bị khóa");
+            }
+            if (user.getBookingRestriction() != null && user.getBookingRestriction().isActive()) {
+                if (!user.getBookingRestriction().isRequirePrepay()) {
+                    throw new AppException(ErrorCode.FORBIDDEN,
+                            "Tài khoản đang bị hạn chế đặt sân trực tuyến do vi phạm không đến");
+                }
+                requirePrepay = true;
+            }
+        }
+
+        // 3. Kiểm tra sân, cơ sở và chính sách hiện hành
+        CourtDocument court = requireActiveCourt(request.getCourtId());
+        FacilityHours hours = resolveFacilityHours(court.getFacilityId());
+        validateSlotsWithinHours(normalizedSlots, hours);
+
+        // 4. Kiểm tra các khung giờ đã bị chiếm trên Cassandra (BOOKED | MAINTENANCE)
+        ensureSlotsNotOccupiedInCassandra(court.getId(), bookingDate, normalizedSlots);
+
+        // 5. Tính giá & đọc chính sách cọc/giữ chỗ hiện hành
+        PolicyDocument policy = policyRepo.findByFacilityIdAndCurrentTrue(court.getFacilityId()).orElse(null);
+        int holdMinutes = (policy != null && policy.getHoldMinutes() > 0) ? policy.getHoldMinutes() : DEFAULT_HOLD_MINUTES;
+        int depositPercent = requirePrepay
+                ? 100
+                : ((policy != null && policy.getDepositPercent() > 0) ? policy.getDepositPercent() : DEFAULT_DEPOSIT_PERCENT);
+        int graceMinutes = (policy != null && policy.getGraceMinutes() > 0) ? policy.getGraceMinutes() : DEFAULT_GRACE_MINUTES;
+        int holdSeconds = holdMinutes * 60;
+
+        Instant now = Instant.now();
+        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, depositPercent, now);
+
+        // 6. Chốt giữ chỗ nguyên tử trên Redis bằng hold_slots.lua
+        String holdId = IdGenerator.nextId("01JHOLD");
+        String bookingId = IdGenerator.nextId("01JB");
+        String bookingCode = IdGenerator.nextBookingCode(bookingDate);
+
+        boolean held = redisLuaExecutor.holdSlots(court.getId(), dayStr, normalizedSlots, holdId, holdSeconds);
+        if (!held) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_HELD,
+                    "Một hoặc nhiều khung giờ đã chọn đang được người khác giữ chỗ");
+        }
+
+        Instant expiresAt = now.plusSeconds(holdSeconds);
+        try {
+            // 7. Lưu phiên giữ chỗ sb:holdses:<holdId> và đẩy vào hàng đợi hết hạn sb:q:holdexp
+            String sessionKey = RedisKeys.holdSession(holdId);
+            Map<String, String> sessionData = new LinkedHashMap<>();
+            sessionData.put("holdId", holdId);
+            sessionData.put("bookingId", bookingId);
+            sessionData.put("userId", userId);
+            sessionData.put("facilityId", court.getFacilityId());
+            sessionData.put("courtId", court.getId());
+            sessionData.put("bookingDate", dayStr);
+            sessionData.put("slotStarts", String.join(",", normalizedSlots));
+            sessionData.put("expiresAt", String.valueOf(expiresAt.getEpochSecond()));
+            redisTemplate.opsForHash().putAll(sessionKey, sessionData);
+            redisTemplate.expire(sessionKey, Duration.ofSeconds(holdSeconds + 60L));
+            redisTemplate.opsForZSet().add(RedisKeys.QUEUE_HOLD_EXP, holdId, expiresAt.getEpochSecond());
+
+            // 8. Tạo đơn trạng thái HELD trong MongoDB bookings
+            BookingDocument booking = buildBookingDocument(
+                    bookingId, bookingCode, court, userId, userId, "ONLINE",
+                    bookingDate, normalizedSlots, hours.slotMinutes(),
+                    request.getPlayers(), BookingStatus.HELD.name(),
+                    pricing, buildPolicySnapshot(policy, depositPercent, graceMinutes),
+                    expiresAt, request.getNote(), now
+            );
+            bookingRepo.save(booking);
+        } catch (Exception e) {
+            safeReleaseRedisHold(court.getId(), dayStr, normalizedSlots, holdId);
+            throw e;
+        }
+
+        // 9. Ghi sự kiện HOLD_CREATED vào Cassandra (best-effort) và đẩy SSE realtime đổi màu ô sang HELD
+        appendEventSafe(bookingId, "HOLD_CREATED", userId, null, BookingStatus.HELD.name(),
+                Map.of("holdId", holdId, "slots", String.join(",", normalizedSlots)));
+
+        sseHub.broadcastScheduleUpdate(court.getFacilityId(), Map.of(
+                "type", "SLOT_HELD",
+                "facilityId", court.getFacilityId(),
+                "courtId", court.getId(),
+                "bookingDate", dayStr,
+                "slotStarts", normalizedSlots,
+                "status", "HELD",
+                "holdId", holdId,
+                "expiresAt", expiresAt.toString()
+        ));
+
+        return new HoldSlotsResponse(
+                holdId,
+                bookingId,
+                bookingCode,
+                court.getFacilityId(),
+                court.getId(),
+                court.getName(),
+                dayStr,
+                normalizedSlots,
+                pricing.getTotalVnd(),
+                pricing.getDepositVnd(),
+                depositPercent,
+                holdSeconds,
+                expiresAt
+        );
+    }
+
+    @Override
+    public void releaseHold(String holdId, String userId, String role) {
+        if (holdId == null || holdId.isBlank()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Mã giữ chỗ (holdId) không hợp lệ");
+        }
+
+        String sessionKey = RedisKeys.holdSession(holdId);
+        Map<Object, Object> session = redisTemplate.opsForHash().entries(sessionKey);
+        if (session == null || session.isEmpty()) {
+            throw new AppException(ErrorCode.HOLD_EXPIRED,
+                    "Phiên giữ chỗ không tồn tại hoặc đã hết hạn");
+        }
+
+        String ownerUserId = String.valueOf(session.getOrDefault("userId", ""));
+        if (!isPrivilegedRole(role) && !ownerUserId.equals(userId)) {
+            throw new AppException(ErrorCode.FORBIDDEN,
+                    "Bạn không có quyền hủy phiên giữ chỗ của người khác");
+        }
+
+        String facilityId = String.valueOf(session.getOrDefault("facilityId", ""));
+        String courtId = String.valueOf(session.getOrDefault("courtId", ""));
+        String bookingDate = String.valueOf(session.getOrDefault("bookingDate", ""));
+        String bookingId = String.valueOf(session.getOrDefault("bookingId", ""));
+        List<String> slotStarts = parseCsvSlots(String.valueOf(session.getOrDefault("slotStarts", "")));
+
+        // 1. Giải phóng khóa hold bằng release_hold.lua, xóa phiên & hàng đợi hết hạn
+        if (!slotStarts.isEmpty()) {
+            redisLuaExecutor.releaseHold(courtId, bookingDate, slotStarts, holdId);
+        }
+        redisTemplate.delete(sessionKey);
+        redisTemplate.opsForZSet().remove(RedisKeys.QUEUE_HOLD_EXP, holdId);
+
+        // 2. Cập nhật đơn HELD trong MongoDB sang CANCELED
+        if (!bookingId.isBlank()) {
+            bookingRepo.findById(bookingId).ifPresent(booking -> {
+                if (BookingStatus.HELD.name().equals(booking.getStatus())) {
+                    Instant now = Instant.now();
+                    booking.setStatus(BookingStatus.CANCELED.name());
+                    BookingDocument.CancelInfo cancelInfo = new BookingDocument.CancelInfo();
+                    cancelInfo.setAt(now);
+                    cancelInfo.setBy(userId);
+                    cancelInfo.setRefundVnd(0L);
+                    cancelInfo.setReason("Người dùng hủy phiên giữ chỗ");
+                    booking.setCancel(cancelInfo);
+                    booking.setUpdatedAt(now);
+                    bookingRepo.save(booking);
+                }
+            });
+
+            appendEventSafe(bookingId, "HOLD_RELEASED", userId,
+                    BookingStatus.HELD.name(), BookingStatus.CANCELED.name(),
+                    Map.of("holdId", holdId));
+        }
+
+        // 3. Phát SSE realtime trả các khung giờ về trạng thái FREE
+        if (!facilityId.isBlank()) {
+            sseHub.broadcastScheduleUpdate(facilityId, Map.of(
+                    "type", "SLOT_RELEASED",
+                    "facilityId", facilityId,
+                    "courtId", courtId,
+                    "bookingDate", bookingDate,
+                    "slotStarts", slotStarts,
+                    "status", "FREE",
+                    "holdId", holdId
+            ));
+        }
+    }
+
+    @Override
+    public BookingResponse confirmBooking(ConfirmBookingRequest request, String userId) {
+        if (request == null || request.getHoldId() == null || request.getHoldId().isBlank()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu mã giữ chỗ (holdId)");
+        }
+
+        PaymentRequest payReq = new PaymentRequest();
+        payReq.setHoldId(request.getHoldId());
+        payReq.setType("DEPOSIT");
+        payReq.setMethod(normalizePaymentMethod(request.getPaymentMethod(), "TRANSFER"));
+        payReq.setIdempotencyKey(request.getIdempotencyKey());
+        payReq.setRefCode(request.getRefCode());
+
+        PaymentResponse payment = processPayment(payReq, userId, "CUSTOMER");
+        BookingDocument booking = bookingRepo.findById(payment.getBookingId())
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn đặt sân"));
+        if (request.getNote() != null && !request.getNote().isBlank()) {
+            booking.setNote(request.getNote());
+            booking.setUpdatedAt(Instant.now());
+            bookingRepo.save(booking);
+        }
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    public PaymentResponse processPayment(PaymentRequest request, String actorId, String actorRole) {
+        if (request == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu thông tin thanh toán");
+        }
+
+        // 1. Chống bấm đúp / lặp thanh toán bằng Redis Idempotency (sb:idem:pay:<key>)
+        String idemKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
+                ? request.getIdempotencyKey().trim()
+                : null;
+        if (idemKey != null) {
+            boolean firstTime = streamPublisher.tryAcquireIdempotency("pay", idemKey, PAYMENT_IDEMPOTENCY_TTL_SECONDS);
+            if (!firstTime) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Giao dịch thanh toán này đã được xử lý trước đó (trùng idempotencyKey)");
+            }
+        }
+
+        // 2. Xác định đơn đặt sân từ holdId hoặc bookingId
+        String holdId = request.getHoldId();
+        String bookingId = request.getBookingId();
+        Map<Object, Object> holdSession = null;
+
+        if (holdId != null && !holdId.isBlank()) {
+            holdSession = redisTemplate.opsForHash().entries(RedisKeys.holdSession(holdId));
+            if (holdSession == null || holdSession.isEmpty()) {
+                throw new AppException(ErrorCode.HOLD_EXPIRED,
+                        "Phiên giữ chỗ đã hết hạn, vui lòng chọn lại khung giờ");
+            }
+            bookingId = String.valueOf(holdSession.getOrDefault("bookingId", ""));
+        }
+
+        if (bookingId == null || bookingId.isBlank()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Cần cung cấp holdId hoặc bookingId");
+        }
+
+        String finalBookingId = bookingId;
+        BookingDocument booking = bookingRepo.findById(finalBookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy đơn đặt sân: " + finalBookingId));
+
+        if (!isPrivilegedRole(actorRole) && !actorId.equals(booking.getUserId())) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Bạn không có quyền thanh toán cho đơn này");
+        }
+
+        String method = normalizePaymentMethod(request.getMethod(), "TRANSFER");
+        Instant now = Instant.now();
+
+        // 3A. Thanh toán cọc cho đơn HELD -> chốt khung giờ bằng Cassandra LWT (UC11)
+        if (BookingStatus.HELD.name().equals(booking.getStatus())) {
+            if (booking.getHoldExpiresAt() != null && now.isAfter(booking.getHoldExpiresAt())) {
+                throw new AppException(ErrorCode.HOLD_EXPIRED, "Phiên giữ chỗ đã hết hạn");
+            }
+
+            long depositAmount = (request.getAmountVnd() != null && request.getAmountVnd() > 0)
+                    ? request.getAmountVnd()
+                    : (booking.getPricing() != null ? booking.getPricing().getDepositVnd() : 0L);
+
+            LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
+            String paymentId = IdGenerator.nextId("01JPAY");
+            String refCode = (request.getRefCode() != null && !request.getRefCode().isBlank())
+                    ? request.getRefCode().trim()
+                    : "MOCK-" + paymentId;
+
+            // Ghi nhận giao dịch thanh toán cọc trước khi chốt LWT (nếu LWT fail sẽ tự hoàn tiền)
+            if (depositAmount > 0) {
+                recordDualPayment(booking, bookingDate, paymentId, "DEPOSIT", method,
+                        depositAmount, "SUCCESS", refCode, isPrivilegedRole(actorRole) ? actorId : null, now);
+            }
+
+            // Chốt từng khung giờ bằng Cassandra LWT (INSERT ... IF NOT EXISTS)
+            boolean claimed = claimSlotsAtomicallyOrRollback(
+                    booking.getCourtId(), bookingDate, booking.getSlotStarts(), booking.getId(), booking.getUserId());
+
+            if (!claimed) {
+                // Tự động ghi giao dịch hoàn tiền khi LWT thất bại (NFR01)
+                if (depositAmount > 0) {
+                    String refundId = IdGenerator.nextId("01JREF");
+                    recordDualPayment(booking, bookingDate, refundId, "REFUND", method,
+                            depositAmount, "SUCCESS", "AUTO-REFUND-" + paymentId, null, Instant.now());
+                }
+                appendEventSafe(booking.getId(), "BOOKING_CONFLICT_REFUNDED", actorId,
+                        BookingStatus.HELD.name(), BookingStatus.EXPIRED.name(),
+                        Map.of("paymentId", paymentId, "reason", "LWT_SLOT_TAKEN"));
+
+                if (holdId != null && !holdId.isBlank()) {
+                    safeReleaseRedisHold(booking.getCourtId(), booking.getBookingDate(), booking.getSlotStarts(), holdId);
+                }
+                throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                        "Khung giờ đã có người đặt trước; giao dịch cọc đã được hoàn tiền tự động");
+            }
+
+            // LWT thành công -> cập nhật MongoDB, Cassandra history/event, giải phóng hold, phát Stream & SSE
+            if (booking.getPricing() != null) {
+                booking.getPricing().setPaidVnd(booking.getPricing().getPaidVnd() + depositAmount);
+            }
+            booking.setStatus(BookingStatus.CONFIRMED.name());
+            booking.setVersion(booking.getVersion() + 1);
+            booking.setUpdatedAt(now);
+            bookingRepo.save(booking);
+
+            finalizeConfirmedBookingSideEffects(booking, bookingDate, holdId, actorId, depositAmount);
+
+            return new PaymentResponse(
+                    paymentId, booking.getId(), booking.getCode(), booking.getStatus(),
+                    "DEPOSIT", method, depositAmount, "SUCCESS", refCode, now
+            );
+        }
+
+        // 3B. Thanh toán phần còn lại (BALANCE) cho đơn CONFIRMED / CHECKED_IN
+        if (BookingStatus.CONFIRMED.name().equals(booking.getStatus())
+                || BookingStatus.CHECKED_IN.name().equals(booking.getStatus())) {
+            long remaining = booking.getPricing() != null
+                    ? Math.max(0L, booking.getPricing().getTotalVnd() - booking.getPricing().getPaidVnd())
+                    : 0L;
+            long amount = (request.getAmountVnd() != null && request.getAmountVnd() > 0)
+                    ? request.getAmountVnd()
+                    : remaining;
+            if (amount <= 0) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn đặt sân đã thanh toán đủ");
+            }
+
+            String paymentId = IdGenerator.nextId("01JPAY");
+            String refCode = (request.getRefCode() != null && !request.getRefCode().isBlank())
+                    ? request.getRefCode().trim()
+                    : "BAL-" + paymentId;
+            LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
+
+            recordDualPayment(booking, bookingDate, paymentId, "BALANCE", method,
+                    amount, "SUCCESS", refCode, isPrivilegedRole(actorRole) ? actorId : null, now);
+
+            if (booking.getPricing() != null) {
+                booking.getPricing().setPaidVnd(booking.getPricing().getPaidVnd() + amount);
+            }
+            booking.setUpdatedAt(now);
+            bookingRepo.save(booking);
+
+            appendEventSafe(booking.getId(), "BALANCE_PAID", actorId,
+                    booking.getStatus(), booking.getStatus(),
+                    Map.of("paymentId", paymentId, "amountVnd", String.valueOf(amount)));
+
+            return new PaymentResponse(
+                    paymentId, booking.getId(), booking.getCode(), booking.getStatus(),
+                    "BALANCE", method, amount, "SUCCESS", refCode, now
+            );
+        }
+
+        throw new AppException(ErrorCode.INVALID_REQUEST,
+                "Không thể thanh toán cho đơn ở trạng thái: " + booking.getStatus());
+    }
+
+    @Override
+    public BookingResponse createWalkInBooking(WalkInBookingRequest request, String staffId, String staffRole) {
+        if (!isPrivilegedRole(staffRole)) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Chỉ nhân viên hoặc chủ sân mới có quyền tạo đơn tại quầy POS");
+        }
+        if (request == null || request.getCourtId() == null || request.getCourtId().isBlank()
+                || request.getBookingDate() == null
+                || request.getSlotStarts() == null || request.getSlotStarts().isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Thiếu thông tin bắt buộc (courtId, bookingDate, slotStarts)");
+        }
+
+        List<String> normalizedSlots = normalizeAndValidateSlots(request.getSlotStarts());
+        LocalDate bookingDate = request.getBookingDate();
+
+        CourtDocument court = requireActiveCourt(request.getCourtId());
+        FacilityHours hours = resolveFacilityHours(court.getFacilityId());
+        validateSlotsWithinHours(normalizedSlots, hours);
+
+        // Xác định hoặc tạo tài khoản khách vãng lai (isWalkIn = true)
+        String customerUserId = resolveOrCreateWalkInCustomer(request);
+
+        PolicyDocument policy = policyRepo.findByFacilityIdAndCurrentTrue(court.getFacilityId()).orElse(null);
+        int depositPercent = (policy != null && policy.getDepositPercent() > 0) ? policy.getDepositPercent() : DEFAULT_DEPOSIT_PERCENT;
+        int graceMinutes = (policy != null && policy.getGraceMinutes() > 0) ? policy.getGraceMinutes() : DEFAULT_GRACE_MINUTES;
+
+        Instant now = Instant.now();
+        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, depositPercent, now);
+        long paidVnd = (request.getPaidVnd() != null && request.getPaidVnd() >= 0)
+                ? request.getPaidVnd()
+                : pricing.getDepositVnd();
+        pricing.setPaidVnd(paidVnd);
+
+        String bookingId = IdGenerator.nextId("01JB");
+        String bookingCode = IdGenerator.nextBookingCode(bookingDate);
+
+        // Chốt khung giờ trực tiếp bằng Cassandra LWT (IF NOT EXISTS)
+        boolean claimed = claimSlotsAtomicallyOrRollback(
+                court.getId(), bookingDate, normalizedSlots, bookingId, customerUserId);
+        if (!claimed) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                    "Một hoặc nhiều khung giờ đã có người đặt hoặc đang bảo trì");
+        }
+
+        BookingDocument booking = buildBookingDocument(
+                bookingId, bookingCode, court, customerUserId, staffId, "COUNTER",
+                bookingDate, normalizedSlots, hours.slotMinutes(),
+                request.getPlayers(), BookingStatus.CONFIRMED.name(),
+                pricing, buildPolicySnapshot(policy, depositPercent, graceMinutes),
+                null, request.getNote(), now
+        );
+        bookingRepo.save(booking);
+
+        if (paidVnd > 0) {
+            String method = normalizePaymentMethod(request.getPaymentMethod(), "CASH");
+            String payType = paidVnd >= pricing.getTotalVnd() ? "BALANCE" : "DEPOSIT";
+            String paymentId = IdGenerator.nextId("01JPAY");
+            recordDualPayment(booking, bookingDate, paymentId, payType, method,
+                    paidVnd, "SUCCESS", "POS-" + bookingCode, staffId, now);
+        }
+
+        finalizeConfirmedBookingSideEffects(booking, bookingDate, null, staffId, paidVnd);
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    public CancelBookingResponse cancelBooking(String bookingId, CancelBookingRequest request,
+                                               String actorId, String actorRole) {
+        BookingDocument booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy đơn đặt sân: " + bookingId));
+
+        if (!isPrivilegedRole(actorRole) && !actorId.equals(booking.getUserId())) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Bạn không có quyền hủy đơn đặt sân này");
+        }
+
+        if (!BookingStatus.CONFIRMED.name().equals(booking.getStatus())
+                && !BookingStatus.HELD.name().equals(booking.getStatus())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ có thể hủy đơn ở trạng thái CONFIRMED hoặc HELD (hiện tại: " + booking.getStatus() + ")");
+        }
+
+        Instant now = Instant.now();
+        String previousStatus = booking.getStatus();
+        long paidVnd = booking.getPricing() != null ? booking.getPricing().getPaidVnd() : 0L;
+        int refundPercent = BookingStatus.CONFIRMED.name().equals(previousStatus)
+                ? calculateRefundPercent(booking.getPolicySnapshot(), booking.getStartAt(), now)
+                : 0;
+        long refundVnd = Math.round(paidVnd * (refundPercent / 100.0));
+
+        LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
+        List<String> slots = booking.getSlotStarts() != null ? booking.getSlotStarts() : Collections.emptyList();
+
+        // 1. Giải phóng khung giờ trên Cassandra bằng LWT (DELETE ... IF booking_id = ?)
+        if (BookingStatus.CONFIRMED.name().equals(previousStatus)) {
+            for (String slotStr : slots) {
+                slotStateDao.releaseBookedSlot(booking.getCourtId(), bookingDate,
+                        LocalTime.parse(slotStr, HH_MM), booking.getId());
+            }
+        }
+
+        // 2. Ghi giao dịch hoàn tiền nếu refundVnd > 0
+        if (refundVnd > 0) {
+            String refundId = IdGenerator.nextId("01JREF");
+            recordDualPayment(booking, bookingDate, refundId, "REFUND", "TRANSFER",
+                    refundVnd, "SUCCESS", "CANCEL-" + booking.getCode(),
+                    isPrivilegedRole(actorRole) ? actorId : null, now);
+        }
+
+        // 3. Cập nhật MongoDB bookings sang CANCELED
+        String reason = (request != null && request.getReason() != null && !request.getReason().isBlank())
+                ? request.getReason().trim() : "Khách hàng hủy đơn";
+        BookingDocument.CancelInfo cancelInfo = new BookingDocument.CancelInfo();
+        cancelInfo.setAt(now);
+        cancelInfo.setBy(actorId);
+        cancelInfo.setRefundVnd(refundVnd);
+        cancelInfo.setReason(reason);
+
+        booking.setStatus(BookingStatus.CANCELED.name());
+        booking.setCancel(cancelInfo);
+        booking.setVersion(booking.getVersion() + 1);
+        booking.setUpdatedAt(now);
+        bookingRepo.save(booking);
+
+        // 4. Cập nhật Cassandra history/event, gỡ khỏi hàng đợi No-Show & xóa cache lịch
+        updateHistoryStatusSafe(booking, BookingStatus.CANCELED.name());
+        appendEventSafe(booking.getId(), "BOOKING_CANCELED", actorId, previousStatus,
+                BookingStatus.CANCELED.name(),
+                Map.of("refundPercent", String.valueOf(refundPercent),
+                        "refundVnd", String.valueOf(refundVnd),
+                        "reason", reason));
+
+        removeFromNoShowQueueSafe(booking.getId());
+        evictScheduleCache(booking.getFacilityId(), bookingDate);
+
+        // 5. Phát sự kiện BookingCanceled & SlotReleased vào Redis Stream + SSE + thông báo Waitlist (UC13)
+        Map<String, String> cancelPayload = new LinkedHashMap<>();
+        cancelPayload.put("bookingId", booking.getId());
+        cancelPayload.put("facilityId", booking.getFacilityId());
+        cancelPayload.put("courtId", booking.getCourtId());
+        cancelPayload.put("sportCode", booking.getSportCode());
+        cancelPayload.put("userId", booking.getUserId());
+        cancelPayload.put("day", booking.getBookingDate());
+        cancelPayload.put("slotStarts", String.join(",", slots));
+        cancelPayload.put("slotCount", String.valueOf(slots.size()));
+        cancelPayload.put("refundVnd", String.valueOf(refundVnd));
+        streamPublisher.publishEvent("BookingCanceled", cancelPayload);
+
+        if (BookingStatus.CONFIRMED.name().equals(previousStatus) && !slots.isEmpty()) {
+            streamPublisher.publishEvent("SlotReleased", Map.of(
+                    "facilityId", booking.getFacilityId(),
+                    "courtId", booking.getCourtId(),
+                    "day", booking.getBookingDate(),
+                    "slotStarts", String.join(",", slots)
+            ));
+
+            sseHub.broadcastScheduleUpdate(booking.getFacilityId(), Map.of(
+                    "type", "SLOT_RELEASED",
+                    "facilityId", booking.getFacilityId(),
+                    "courtId", booking.getCourtId(),
+                    "bookingDate", booking.getBookingDate(),
+                    "slotStarts", slots,
+                    "status", "FREE",
+                    "bookingId", booking.getId()
+            ));
+
+            notifyWaitlistForReleasedSlots(booking.getFacilityId(), booking.getCourtId(), booking.getBookingDate(), slots);
+        }
+
+        return new CancelBookingResponse(
+                booking.getId(), booking.getCode(), booking.getStatus(),
+                refundPercent, refundVnd, paidVnd, slots, now
+        );
+    }
+
+    @Override
+    public BookingResponse rescheduleBooking(String bookingId, RescheduleBookingRequest request,
+                                             String actorId, String actorRole) {
+        if (request == null || request.getNewBookingDate() == null
+                || request.getNewSlotStarts() == null || request.getNewSlotStarts().isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Thiếu thông tin ngày mới hoặc khung giờ mới để đổi lịch");
+        }
+
+        BookingDocument oldBooking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy đơn đặt sân: " + bookingId));
+
+        if (!isPrivilegedRole(actorRole) && !actorId.equals(oldBooking.getUserId())) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Bạn không có quyền đổi lịch cho đơn này");
+        }
+        if (!BookingStatus.CONFIRMED.name().equals(oldBooking.getStatus())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ có thể đổi lịch cho đơn ở trạng thái CONFIRMED");
+        }
+
+        String targetCourtId = (request.getNewCourtId() != null && !request.getNewCourtId().isBlank())
+                ? request.getNewCourtId().trim() : oldBooking.getCourtId();
+        CourtDocument newCourt = requireActiveCourt(targetCourtId);
+        FacilityHours hours = resolveFacilityHours(newCourt.getFacilityId());
+        List<String> newSlots = normalizeAndValidateSlots(request.getNewSlotStarts());
+        validateSlotsWithinHours(newSlots, hours);
+
+        LocalDate newDate = request.getNewBookingDate();
+        Instant now = Instant.now();
+
+        int depositPercent = oldBooking.getPolicySnapshot() != null
+                ? oldBooking.getPolicySnapshot().getDepositPercent() : DEFAULT_DEPOSIT_PERCENT;
+        BookingDocument.Pricing newPricing = calculatePricing(newCourt, newDate, newSlots, depositPercent, now);
+        long carriedPaidVnd = oldBooking.getPricing() != null ? oldBooking.getPricing().getPaidVnd() : 0L;
+        newPricing.setPaidVnd(carriedPaidVnd);
+
+        String newBookingId = IdGenerator.nextId("01JB");
+        String newBookingCode = IdGenerator.nextBookingCode(newDate);
+
+        // 1. Chốt khung giờ mới trên Cassandra bằng LWT TRƯỚC (nếu trùng thì đơn cũ vẫn nguyên vẹn)
+        boolean claimed = claimSlotsAtomicallyOrRollback(
+                newCourt.getId(), newDate, newSlots, newBookingId, oldBooking.getUserId());
+        if (!claimed) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                    "Khung giờ mới đã có người đặt hoặc đang bảo trì; đơn cũ của bạn vẫn được giữ nguyên");
+        }
+
+        // 2. Giải phóng khung giờ cũ trên Cassandra
+        LocalDate oldDate = LocalDate.parse(oldBooking.getBookingDate());
+        List<String> oldSlots = oldBooking.getSlotStarts() != null ? oldBooking.getSlotStarts() : Collections.emptyList();
+        for (String slotStr : oldSlots) {
+            slotStateDao.releaseBookedSlot(oldBooking.getCourtId(), oldDate,
+                    LocalTime.parse(slotStr, HH_MM), oldBooking.getId());
+        }
+
+        // 3. Tạo đơn mới CONFIRMED (giữ nguyên policySnapshot & tiền đã cọc) và đóng đơn cũ
+        BookingDocument newBooking = buildBookingDocument(
+                newBookingId, newBookingCode, newCourt, oldBooking.getUserId(), actorId,
+                oldBooking.getSource(), newDate, newSlots, hours.slotMinutes(),
+                oldBooking.getPlayers(), BookingStatus.CONFIRMED.name(),
+                newPricing, oldBooking.getPolicySnapshot(), null,
+                request.getReason() != null ? request.getReason() : oldBooking.getNote(), now
+        );
+        newBooking.setRescheduledFrom(oldBooking.getId());
+        bookingRepo.save(newBooking);
+
+        BookingDocument.CancelInfo cancelInfo = new BookingDocument.CancelInfo();
+        cancelInfo.setAt(now);
+        cancelInfo.setBy(actorId);
+        cancelInfo.setRefundVnd(0L);
+        cancelInfo.setReason("Đổi lịch sang đơn mới " + newBookingCode);
+        oldBooking.setStatus(BookingStatus.CANCELED.name());
+        oldBooking.setCancel(cancelInfo);
+        oldBooking.setVersion(oldBooking.getVersion() + 1);
+        oldBooking.setUpdatedAt(now);
+        bookingRepo.save(oldBooking);
+
+        // 4. Cập nhật history/event/cache/No-Show/Stream/SSE & thông báo Waitlist cho khung cũ
+        updateHistoryStatusSafe(oldBooking, BookingStatus.CANCELED.name());
+        appendEventSafe(oldBooking.getId(), "BOOKING_RESCHEDULED", actorId,
+                BookingStatus.CONFIRMED.name(), BookingStatus.CANCELED.name(),
+                Map.of("newBookingId", newBookingId, "newBookingCode", newBookingCode));
+        removeFromNoShowQueueSafe(oldBooking.getId());
+        evictScheduleCache(oldBooking.getFacilityId(), oldDate);
+
+        if (!oldSlots.isEmpty()) {
+            streamPublisher.publishEvent("SlotReleased", Map.of(
+                    "facilityId", oldBooking.getFacilityId(),
+                    "courtId", oldBooking.getCourtId(),
+                    "day", oldBooking.getBookingDate(),
+                    "slotStarts", String.join(",", oldSlots)
+            ));
+            sseHub.broadcastScheduleUpdate(oldBooking.getFacilityId(), Map.of(
+                    "type", "SLOT_RELEASED",
+                    "facilityId", oldBooking.getFacilityId(),
+                    "courtId", oldBooking.getCourtId(),
+                    "bookingDate", oldBooking.getBookingDate(),
+                    "slotStarts", oldSlots,
+                    "status", "FREE",
+                    "bookingId", oldBooking.getId()
+            ));
+            notifyWaitlistForReleasedSlots(oldBooking.getFacilityId(), oldBooking.getCourtId(),
+                    oldBooking.getBookingDate(), oldSlots);
+        }
+
+        finalizeConfirmedBookingSideEffects(newBooking, newDate, null, actorId, 0L);
+        return BookingResponse.from(newBooking);
+    }
+
+    @Override
+    public WaitlistResponse joinWaitlist(String courtId, WaitlistRequest request, String userId) {
+        if (request == null || request.getBookingDate() == null
+                || request.getSlotStart() == null || request.getSlotStart().isBlank()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Thiếu thông tin ngày (bookingDate) hoặc khung giờ (slotStart)");
+        }
+
+        requireActiveCourt(courtId);
+        List<String> normalized = normalizeAndValidateSlots(List.of(request.getSlotStart()));
+        String slotStr = normalized.get(0);
+        String dayStr = request.getBookingDate().toString();
+
+        String waitlistKey = RedisKeys.waitlist(courtId, dayStr, slotStr);
+        long score = System.currentTimeMillis();
+
+        // Thêm vào Redis ZSET theo thứ tự ưu tiên FIFO (score = epochMillis)
+        redisTemplate.opsForZSet().addIfAbsent(waitlistKey, userId, score);
+        redisTemplate.expire(waitlistKey, Duration.ofDays(7));
+
+        Long rank = redisTemplate.opsForZSet().rank(waitlistKey, userId);
+        Long total = redisTemplate.opsForZSet().zCard(waitlistKey);
+        long position = rank != null ? rank + 1 : 1L;
+        long totalWaiting = total != null ? total : position;
+
+        return new WaitlistResponse(courtId, dayStr, slotStr, userId, position, totalWaiting);
+    }
+
+    @Override
+    public BookingResponse checkInBooking(String bookingId, CheckInRequest request,
+                                          String staffId, String staffRole) {
+        if (!isPrivilegedRole(staffRole)) {
+            throw new AppException(ErrorCode.FORBIDDEN,
+                    "Chỉ nhân viên hoặc chủ sân mới có quyền check-in tại quầy POS");
+        }
+
+        BookingDocument booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy đơn đặt sân: " + bookingId));
+
+        if (!BookingStatus.CONFIRMED.name().equals(booking.getStatus())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ có thể check-in đơn ở trạng thái CONFIRMED (hiện tại: " + booking.getStatus() + ")");
+        }
+
+        Instant now = Instant.now();
+        boolean collectRemaining = request == null || request.isCollectRemaining();
+        long remaining = booking.getPricing() != null
+                ? Math.max(0L, booking.getPricing().getTotalVnd() - booking.getPricing().getPaidVnd())
+                : 0L;
+
+        long amountToCollect = 0L;
+        if (request != null && request.getPaidVnd() != null && request.getPaidVnd() > 0) {
+            amountToCollect = request.getPaidVnd();
+        } else if (collectRemaining && remaining > 0) {
+            amountToCollect = remaining;
+        }
+
+        if (amountToCollect > 0) {
+            String method = normalizePaymentMethod(request != null ? request.getPaymentMethod() : null, "CASH");
+            String paymentId = IdGenerator.nextId("01JPAY");
+            LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
+            recordDualPayment(booking, bookingDate, paymentId, "BALANCE", method,
+                    amountToCollect, "SUCCESS", "CHECKIN-" + booking.getCode(), staffId, now);
+            if (booking.getPricing() != null) {
+                booking.getPricing().setPaidVnd(booking.getPricing().getPaidVnd() + amountToCollect);
+            }
+        }
+
+        booking.setStatus(BookingStatus.CHECKED_IN.name());
+        booking.setCheckedInAt(now);
+        if (request != null && request.getNote() != null && !request.getNote().isBlank()) {
+            booking.setNote(request.getNote().trim());
+        }
+        booking.setVersion(booking.getVersion() + 1);
+        booking.setUpdatedAt(now);
+        bookingRepo.save(booking);
+
+        // Cập nhật Cassandra history, ghi sự kiện CHECKED_IN và gỡ khỏi hàng đợi No-Show (sb:q:noshow)
+        updateHistoryStatusSafe(booking, BookingStatus.CHECKED_IN.name());
+        appendEventSafe(booking.getId(), "CHECKED_IN", staffId,
+                BookingStatus.CONFIRMED.name(), BookingStatus.CHECKED_IN.name(),
+                Map.of("collectedVnd", String.valueOf(amountToCollect)));
+        removeFromNoShowQueueSafe(booking.getId());
+
+        return BookingResponse.from(booking);
+    }
+
+    int calculateRefundPercent(BookingDocument.PolicySnapshot snapshot, Instant startAt, Instant now) {
+        if (snapshot == null || snapshot.getCancelTiers() == null || snapshot.getCancelTiers().isEmpty()
+                || startAt == null) {
+            return 0;
+        }
+        long hoursBeforeStart = Duration.between(now, startAt).toHours();
+        if (now.isAfter(startAt)) {
+            return 0;
+        }
+        List<PolicyDocument.CancelTier> sorted = new ArrayList<>(snapshot.getCancelTiers());
+        sorted.sort(Comparator.comparingInt(PolicyDocument.CancelTier::getBeforeHours).reversed());
+        for (PolicyDocument.CancelTier tier : sorted) {
+            if (hoursBeforeStart >= tier.getBeforeHours()) {
+                return Math.max(0, Math.min(100, tier.getRefundPercent()));
+            }
+        }
+        return 0;
+    }
+
+    private void notifyWaitlistForReleasedSlots(String facilityId, String courtId,
+                                                String dayStr, List<String> releasedSlots) {
+        for (String slotStr : releasedSlots) {
+            String waitlistKey = RedisKeys.waitlist(courtId, dayStr, slotStr);
+            try {
+                ZSetOperations.TypedTuple<String> next = redisTemplate.opsForZSet().popMin(waitlistKey);
+                if (next != null && next.getValue() != null && !next.getValue().isBlank()) {
+                    String nextUserId = next.getValue();
+                    NotificationDocument noti = new NotificationDocument();
+                    noti.setId(IdGenerator.nextId("01JN"));
+                    noti.setUserId(nextUserId);
+                    noti.setType("WAITLIST_SLOT_FREE");
+                    noti.setTitle("Khung giờ " + slotStr + " ngày " + dayStr + " tại sân " + courtId + " vừa trống!");
+                    noti.setRefs(Map.of(
+                            "facilityId", facilityId,
+                            "courtId", courtId,
+                            "bookingDate", dayStr,
+                            "slotStart", slotStr
+                    ));
+                    noti.setCreatedAt(Instant.now());
+                    notificationRepo.save(noti);
+
+                    sseHub.sendToUser(nextUserId, "waitlist-available", Map.of(
+                            "notificationId", noti.getId(),
+                            "facilityId", facilityId,
+                            "courtId", courtId,
+                            "bookingDate", dayStr,
+                            "slotStart", slotStr,
+                            "title", noti.getTitle()
+                    ));
+                }
+            } catch (Exception e) {
+                log.warn("Không thể gọi danh sách chờ Redis [{}]: {}", waitlistKey, e.getMessage());
+            }
+        }
+    }
+
+    private void updateHistoryStatusSafe(BookingDocument booking, String newStatus) {
+        try {
+            if (booking.getUserId() != null && booking.getStartAt() != null) {
+                bookingHistoryDao.updateStatus(booking.getUserId(), booking.getStartAt(), booking.getId(), newStatus);
+            }
+        } catch (Exception e) {
+            log.warn("Không thể cập nhật trạng thái booking_history_by_user cho đơn [{}]: {}",
+                    booking.getId(), e.getMessage());
+        }
+    }
+
+    private void removeFromNoShowQueueSafe(String bookingId) {
+        try {
+            redisTemplate.opsForZSet().remove(RedisKeys.QUEUE_NOSHOW, bookingId);
+        } catch (Exception e) {
+            log.warn("Không thể gỡ đơn [{}] khỏi sb:q:noshow: {}", bookingId, e.getMessage());
+        }
+    }
+
+    @Override
+    public List<BookingResponse> getMyBookings(String userId) {
+        return bookingRepo.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(BookingResponse::from)
+                .toList();
+    }
+
+    @Override
+    public BookingResponse getBookingDetail(String bookingId, String userId, String role) {
+        BookingDocument booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy đơn đặt sân: " + bookingId));
+        if (!isPrivilegedRole(role) && !userId.equals(booking.getUserId())) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Bạn không có quyền xem đơn đặt sân này");
+        }
+        return BookingResponse.from(booking);
+    }
+
+    @Override
+    public void evictScheduleCache(String facilityId, LocalDate day) {
+        if (facilityId == null || day == null) {
+            return;
+        }
+        String cacheKey = RedisKeys.cacheSchedule(facilityId, day.toString());
+        try {
+            redisTemplate.delete(cacheKey);
+        } catch (Exception e) {
+            log.warn("Không thể xóa cache lịch Redis [{}]: {}", cacheKey, e.getMessage());
+        }
+    }
+
+    /**
+     * Chốt tất cả các khung giờ bằng Cassandra LWT (IF NOT EXISTS).
+     * Nếu bất kỳ khung giờ nào thất bại, tự động hoàn tác các khung đã chốt trước đó.
+     */
+    boolean claimSlotsAtomicallyOrRollback(String courtId, LocalDate bookingDate,
+                                           List<String> sortedSlots, String bookingId, String userId) {
+        List<LocalTime> claimedSlots = new ArrayList<>();
+        for (String slotStr : sortedSlots) {
+            LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
+            boolean applied = slotStateDao.tryClaimSlot(courtId, bookingDate, slotTime, bookingId, userId);
+            if (!applied) {
+                for (LocalTime prev : claimedSlots) {
+                    try {
+                        slotStateDao.releaseBookedSlot(courtId, bookingDate, prev, bookingId);
+                    } catch (Exception ex) {
+                        log.error("Lỗi hoàn tác LWT khung [{}] của đơn [{}]: {}", prev, bookingId, ex.getMessage());
+                    }
+                }
+                return false;
+            }
+            claimedSlots.add(slotTime);
+        }
+        return true;
+    }
+
+    private void finalizeConfirmedBookingSideEffects(BookingDocument booking, LocalDate bookingDate,
+                                                     String holdId, String actorId, long paidNowVnd) {
+        // 1. Ghi bảng lịch sử Q2 trên Cassandra (booking_history_by_user)
+        try {
+            BookingHistoryByUser history = new BookingHistoryByUser();
+            history.setUserId(booking.getUserId());
+            history.setStartAt(booking.getStartAt());
+            history.setBookingId(booking.getId());
+            history.setFacilityId(booking.getFacilityId());
+            history.setCourtId(booking.getCourtId());
+            history.setSportCode(booking.getSportCode());
+            history.setSlotCount(booking.getSlotStarts() != null ? booking.getSlotStarts().size() : 0);
+            history.setTotalVnd(booking.getPricing() != null ? booking.getPricing().getTotalVnd() : 0L);
+            history.setStatus(booking.getStatus());
+            bookingHistoryDao.save(history);
+        } catch (Exception e) {
+            log.warn("Không thể ghi booking_history_by_user cho đơn [{}]: {}", booking.getId(), e.getMessage());
+        }
+
+        // 2. Ghi sự kiện Q3 (booking_events_by_booking)
+        appendEventSafe(booking.getId(), "BOOKING_CONFIRMED", actorId,
+                holdId != null ? BookingStatus.HELD.name() : null,
+                BookingStatus.CONFIRMED.name(),
+                Map.of("source", booking.getSource(), "paidVnd", String.valueOf(paidNowVnd)));
+
+        // 3. Giải phóng khóa hold Redis (nếu có) & xóa cache lịch sân
+        if (holdId != null && !holdId.isBlank()) {
+            safeReleaseRedisHold(booking.getCourtId(), booking.getBookingDate(), booking.getSlotStarts(), holdId);
+        }
+        evictScheduleCache(booking.getFacilityId(), bookingDate);
+
+        // 4. Đẩy hạn No-Show vào Redis ZSET sb:q:noshow (startAt + graceMinutes)
+        try {
+            int graceMinutes = (booking.getPolicySnapshot() != null && booking.getPolicySnapshot().getGraceMinutes() > 0)
+                    ? booking.getPolicySnapshot().getGraceMinutes()
+                    : DEFAULT_GRACE_MINUTES;
+            if (booking.getStartAt() != null) {
+                long noShowEpoch = booking.getStartAt().plusSeconds(graceMinutes * 60L).getEpochSecond();
+                redisTemplate.opsForZSet().add(RedisKeys.QUEUE_NOSHOW, booking.getId(), noShowEpoch);
+            }
+        } catch (Exception e) {
+            log.warn("Không thể đẩy đơn [{}] vào hàng đợi sb:q:noshow: {}", booking.getId(), e.getMessage());
+        }
+
+        // 5. Phát sự kiện BookingConfirmed vào Redis Stream sb:stream:events (cho cg-neo4j, cg-stats, cg-cache)
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("bookingId", booking.getId());
+        payload.put("bookingCode", booking.getCode());
+        payload.put("facilityId", booking.getFacilityId());
+        payload.put("courtId", booking.getCourtId());
+        payload.put("sportCode", booking.getSportCode());
+        payload.put("userId", booking.getUserId());
+        payload.put("day", booking.getBookingDate());
+        payload.put("slotStarts", String.join(",", booking.getSlotStarts()));
+        payload.put("slotCount", String.valueOf(booking.getSlotStarts().size()));
+        payload.put("totalVnd", String.valueOf(booking.getPricing() != null ? booking.getPricing().getTotalVnd() : 0L));
+        payload.put("paidVnd", String.valueOf(paidNowVnd));
+        streamPublisher.publishEvent("BookingConfirmed", payload);
+
+        // 6. Phát SSE realtime đổi màu ô sang BOOKED
+        sseHub.broadcastScheduleUpdate(booking.getFacilityId(), Map.of(
+                "type", "SLOT_BOOKED",
+                "facilityId", booking.getFacilityId(),
+                "courtId", booking.getCourtId(),
+                "bookingDate", booking.getBookingDate(),
+                "slotStarts", booking.getSlotStarts(),
+                "status", "BOOKED",
+                "bookingId", booking.getId()
+        ));
+    }
+
+    private void recordDualPayment(BookingDocument booking, LocalDate bookingDate, String paymentId,
+                                   String type, String method, long amountVnd, String status,
+                                   String refCode, String staffId, Instant paidAt) {
+        PaymentByBooking byBooking = new PaymentByBooking();
+        byBooking.setBookingId(booking.getId());
+        byBooking.setPaidAt(paidAt);
+        byBooking.setPaymentId(paymentId);
+        byBooking.setType(type);
+        byBooking.setMethod(method);
+        byBooking.setAmountVnd(amountVnd);
+        byBooking.setStatus(status);
+        byBooking.setRefCode(refCode);
+        byBooking.setStaffId(staffId);
+
+        PaymentByFacilityDay byFacilityDay = new PaymentByFacilityDay();
+        byFacilityDay.setFacilityId(booking.getFacilityId());
+        byFacilityDay.setDay(bookingDate);
+        byFacilityDay.setPaidAt(paidAt);
+        byFacilityDay.setPaymentId(paymentId);
+        byFacilityDay.setBookingId(booking.getId());
+        byFacilityDay.setType(type);
+        byFacilityDay.setMethod(method);
+        byFacilityDay.setAmountVnd(amountVnd);
+        byFacilityDay.setStatus(status);
+
+        paymentDao.saveDual(byBooking, byFacilityDay);
+    }
+
+    private String resolveOrCreateWalkInCustomer(WalkInBookingRequest request) {
+        if (request.getCustomerUserId() != null && !request.getCustomerUserId().isBlank()) {
+            return request.getCustomerUserId().trim();
+        }
+        if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) {
+            String phone = request.getCustomerPhone().trim();
+            UserDocument existing = userRepo.findByPhone(phone).orElse(null);
+            if (existing != null) {
+                return existing.getId();
+            }
+            UserDocument walkIn = new UserDocument();
+            walkIn.setId(IdGenerator.nextId("01JU"));
+            walkIn.setRole("CUSTOMER");
+            walkIn.setFullName(request.getCustomerName() != null && !request.getCustomerName().isBlank()
+                    ? request.getCustomerName().trim() : "Khách vãng lai");
+            walkIn.setPhone(phone);
+            walkIn.setStatus("ACTIVE");
+            walkIn.setWalkIn(true);
+            walkIn.setCreatedAt(Instant.now());
+            userRepo.save(walkIn);
+            return walkIn.getId();
+        }
+
+        UserDocument walkIn = new UserDocument();
+        walkIn.setId(IdGenerator.nextId("01JU"));
+        walkIn.setRole("CUSTOMER");
+        walkIn.setFullName(request.getCustomerName() != null && !request.getCustomerName().isBlank()
+                ? request.getCustomerName().trim() : "Khách vãng lai");
+        walkIn.setStatus("ACTIVE");
+        walkIn.setWalkIn(true);
+        walkIn.setCreatedAt(Instant.now());
+        userRepo.save(walkIn);
+        return walkIn.getId();
+    }
+
+    private CourtDocument requireActiveCourt(String courtId) {
+        CourtDocument court = courtRepo.findById(courtId)
+                .orElseThrow(() -> new AppException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy sân với mã: " + courtId));
+        if (!"ACTIVE".equalsIgnoreCase(court.getStatus())) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                    "Sân hiện đang bảo trì hoặc ngừng hoạt động");
+        }
+        return court;
+    }
+
+    private FacilityHours resolveFacilityHours(String facilityId) {
+        FacilityDocument facility = facilityRepo.findById(facilityId).orElse(null);
+        LocalTime openTime = DEFAULT_OPEN;
+        LocalTime closeTime = DEFAULT_CLOSE;
+        int slotMinutes = DEFAULT_SLOT_MINUTES;
+        if (facility != null && facility.getHours() != null) {
+            openTime = parseTimeOrDefault(facility.getHours().getOpen(), DEFAULT_OPEN);
+            closeTime = parseTimeOrDefault(facility.getHours().getClose(), DEFAULT_CLOSE);
+            if (facility.getHours().getSlotMinutes() > 0) {
+                slotMinutes = facility.getHours().getSlotMinutes();
+            }
+        }
+        return new FacilityHours(openTime, closeTime, slotMinutes);
+    }
+
+    private void validateSlotsWithinHours(List<String> normalizedSlots, FacilityHours hours) {
+        for (String slotStr : normalizedSlots) {
+            LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
+            if (slotTime.isBefore(hours.openTime())
+                    || slotTime.plusMinutes(hours.slotMinutes()).isAfter(hours.closeTime())) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Khung giờ " + slotStr + " nằm ngoài giờ hoạt động của cơ sở");
+            }
+        }
+    }
+
+    private void ensureSlotsNotOccupiedInCassandra(String courtId, LocalDate bookingDate, List<String> slots) {
+        List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(courtId, bookingDate);
+        Set<String> occupiedSlots = new TreeSet<>();
+        for (SlotStateByCourtDay row : occupiedList) {
+            if (row.getSlotStart() != null) {
+                occupiedSlots.add(row.getSlotStart().format(HH_MM));
+            }
+        }
+        for (String slotStr : slots) {
+            if (occupiedSlots.contains(slotStr)) {
+                throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                        "Khung giờ " + slotStr + " đã có người đặt hoặc đang bảo trì");
+            }
+        }
+    }
+
+    private BookingDocument.Pricing calculatePricing(CourtDocument court, LocalDate bookingDate,
+                                                     List<String> normalizedSlots, int depositPercent, Instant now) {
+        String dayType = resolveDayType(bookingDate);
+        List<PriceRuleDocument> priceRules = loadApplicablePriceRules(
+                court.getFacilityId(), court.getSportCode(), dayType);
+
+        List<BookingDocument.PriceLine> priceLines = new ArrayList<>();
+        long totalVnd = 0L;
+        for (String slotStr : normalizedSlots) {
+            LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
+            PriceRuleDocument rule = matchPriceRule(priceRules, court.getId(), slotTime, now);
+            long price = rule != null ? rule.getPriceVnd() : 0L;
+            priceLines.add(new BookingDocument.PriceLine(slotStr, price));
+            totalVnd += price;
+        }
+        long depositVnd = Math.round(totalVnd * (depositPercent / 100.0));
+        return new BookingDocument.Pricing(priceLines, totalVnd, depositVnd, 0L);
+    }
+
+    private BookingDocument.PolicySnapshot buildPolicySnapshot(PolicyDocument policy, int depositPercent, int graceMinutes) {
+        return new BookingDocument.PolicySnapshot(
+                policy != null ? policy.getId() : "POL-DEFAULT",
+                policy != null ? policy.getVersion() : 1,
+                depositPercent,
+                graceMinutes,
+                policy != null && policy.getCancelTiers() != null
+                        ? policy.getCancelTiers() : Collections.emptyList()
+        );
+    }
+
+    private BookingDocument buildBookingDocument(String bookingId, String bookingCode, CourtDocument court,
+                                                 String userId, String createdBy, String source,
+                                                 LocalDate bookingDate, List<String> normalizedSlots, int slotMinutes,
+                                                 Integer players, String status, BookingDocument.Pricing pricing,
+                                                 BookingDocument.PolicySnapshot policySnapshot,
+                                                 Instant holdExpiresAt, String note, Instant now) {
+        LocalTime firstSlot = LocalTime.parse(normalizedSlots.get(0), HH_MM);
+        LocalTime lastSlotEnd = LocalTime.parse(normalizedSlots.get(normalizedSlots.size() - 1), HH_MM)
+                .plusMinutes(slotMinutes);
+
+        BookingDocument booking = new BookingDocument();
+        booking.setId(bookingId);
+        booking.setCode(bookingCode);
+        booking.setFacilityId(court.getFacilityId());
+        booking.setCourtId(court.getId());
+        booking.setSportCode(court.getSportCode());
+        booking.setUserId(userId);
+        booking.setCreatedBy(createdBy);
+        booking.setSource(source);
+        booking.setBookingDate(bookingDate.toString());
+        booking.setSlotStarts(normalizedSlots);
+        booking.setStartAt(bookingDate.atTime(firstSlot).atZone(IdGenerator.VN_ZONE).toInstant());
+        booking.setEndAt(bookingDate.atTime(lastSlotEnd).atZone(IdGenerator.VN_ZONE).toInstant());
+        booking.setPlayers(players != null && players > 0 ? players : court.getMaxPlayers());
+        booking.setStatus(status);
+        booking.setPricing(pricing);
+        booking.setPolicySnapshot(policySnapshot);
+        booking.setHoldExpiresAt(holdExpiresAt);
+        booking.setNote(note);
+        booking.setVersion(1);
+        booking.setCreatedAt(now);
+        booking.setUpdatedAt(now);
+        return booking;
+    }
+
+    private void appendEventSafe(String bookingId, String eventType, String actorId,
+                                 String fromStatus, String toStatus, Map<String, String> detail) {
+        try {
+            bookingEventDao.append(bookingId, eventType, actorId, fromStatus, toStatus, detail);
+        } catch (Exception e) {
+            log.warn("Không thể ghi sự kiện [{}] vào Cassandra cho đơn [{}]: {}", eventType, bookingId, e.getMessage());
+        }
+    }
+
+    private boolean isPrivilegedRole(String role) {
+        return "STAFF".equalsIgnoreCase(role)
+                || "OWNER".equalsIgnoreCase(role)
+                || "ADMIN".equalsIgnoreCase(role);
+    }
+
+    private String normalizePaymentMethod(String method, String fallback) {
+        if (method == null || method.isBlank()) {
+            return fallback;
+        }
+        return method.trim().toUpperCase();
+    }
+
+    private List<String> parseCsvSlots(String csv) {
+        if (csv == null || csv.isBlank()) {
+            return Collections.emptyList();
+        }
+        return Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private List<String> normalizeAndValidateSlots(List<String> rawSlots) {
+        Set<LocalTime> uniqueSorted = new TreeSet<>();
+        for (String raw : rawSlots) {
+            if (raw == null || raw.isBlank()) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Khung giờ không được để trống");
+            }
+            try {
+                uniqueSorted.add(LocalTime.parse(raw.trim(), HH_MM));
+            } catch (Exception e) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Định dạng khung giờ không hợp lệ (cần HH:mm): " + raw);
+            }
+        }
+        if (uniqueSorted.isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Vui lòng chọn ít nhất 1 khung giờ");
+        }
+        return uniqueSorted.stream().map(t -> t.format(HH_MM)).toList();
+    }
+
+    private void safeReleaseRedisHold(String courtId, String dayStr, List<String> slots, String holdId) {
+        try {
+            redisLuaExecutor.releaseHold(courtId, dayStr, slots, holdId);
+            redisTemplate.delete(RedisKeys.holdSession(holdId));
+            redisTemplate.opsForZSet().remove(RedisKeys.QUEUE_HOLD_EXP, holdId);
+        } catch (Exception ex) {
+            log.warn("Không thể hoàn tác khóa giữ chỗ Redis [{}]: {}", holdId, ex.getMessage());
+        }
+    }
+
+    private CourtScheduleResponse buildBaseScheduleFromSources(CourtDocument court, LocalDate day, String dayStr) {
+        FacilityHours hours = resolveFacilityHours(court.getFacilityId());
+        String dayType = resolveDayType(day);
+        List<PriceRuleDocument> priceRules = loadApplicablePriceRules(
+                court.getFacilityId(), court.getSportCode(), dayType);
+
+        List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(court.getId(), day);
+        Map<String, SlotStateByCourtDay> occupiedBySlot = new HashMap<>();
+        for (SlotStateByCourtDay row : occupiedList) {
+            if (row.getSlotStart() != null) {
+                occupiedBySlot.put(row.getSlotStart().format(HH_MM), row);
+            }
+        }
+
+        boolean courtUnderMaintenance = "MAINTENANCE".equalsIgnoreCase(court.getStatus())
+                || "INACTIVE".equalsIgnoreCase(court.getStatus());
+
+        List<SlotScheduleItem> slots = new ArrayList<>();
+        Instant now = Instant.now();
+        for (LocalTime current = hours.openTime();
+             !current.plusMinutes(hours.slotMinutes()).isAfter(hours.closeTime());
+             current = current.plusMinutes(hours.slotMinutes())) {
+
+            LocalTime next = current.plusMinutes(hours.slotMinutes());
+            String startStr = current.format(HH_MM);
+            String endStr = next.format(HH_MM);
+
+            PriceRuleDocument matchedRule = matchPriceRule(priceRules, court.getId(), current, now);
+            long priceVnd = matchedRule != null ? matchedRule.getPriceVnd() : 0L;
+            String band = matchedRule != null && matchedRule.getBand() != null
+                    ? matchedRule.getBand()
+                    : (current.getHour() >= 17 ? "PEAK" : "OFFPEAK");
+
+            String status = "FREE";
+            String bookingId = null;
+            if (courtUnderMaintenance) {
+                status = "MAINTENANCE";
+            } else {
+                SlotStateByCourtDay occupied = occupiedBySlot.get(startStr);
+                if (occupied != null && occupied.getStatus() != null) {
+                    status = occupied.getStatus().toUpperCase();
+                    bookingId = occupied.getBookingId();
+                }
+            }
+
+            slots.add(new SlotScheduleItem(startStr, endStr, status, priceVnd, band, bookingId, null));
+        }
+
+        return new CourtScheduleResponse(
+                court.getId(),
+                court.getName(),
+                court.getFacilityId(),
+                court.getSportCode(),
+                dayStr,
+                dayType,
+                false,
+                true,
+                slots
+        );
+    }
+
+    private boolean overlayActiveHolds(String courtId, String dayStr, List<SlotScheduleItem> slots) {
+        List<String> slotStarts = slots.stream().map(SlotScheduleItem::getSlotStart).toList();
+        List<String> holdKeys = RedisKeys.holdSlots(courtId, dayStr, slotStarts);
+        try {
+            List<String> holdValues = redisTemplate.opsForValue().multiGet(holdKeys);
+            if (holdValues != null) {
+                for (int i = 0; i < slots.size() && i < holdValues.size(); i++) {
+                    SlotScheduleItem item = slots.get(i);
+                    String holdId = holdValues.get(i);
+                    if ("FREE".equals(item.getStatus()) && holdId != null && !holdId.isBlank()) {
+                        item.setStatus("HELD");
+                        item.setHoldId(holdId);
+                    }
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            log.warn("Không thể đọc khóa giữ chỗ Redis cho sân [{}] ngày [{}] (NFR05): {}",
+                    courtId, dayStr, e.getMessage());
+            return false;
+        }
+    }
+
+    private String resolveDayType(LocalDate day) {
+        String dayStr = day.toString();
+        List<CategoryDocument> holidays = categoryRepo.findByTypeAndActiveTrue("HOLIDAY");
+        for (CategoryDocument h : holidays) {
+            if (dayStr.equals(h.getCode())) {
+                return "HOLIDAY";
+            }
+        }
+        DayOfWeek dow = day.getDayOfWeek();
+        if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+            return "WEEKEND";
+        }
+        return "WEEKDAY";
+    }
+
+    private List<PriceRuleDocument> loadApplicablePriceRules(String facilityId, String sportCode, String dayType) {
+        List<PriceRuleDocument> rules = priceRuleRepo
+                .findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, dayType);
+        if (rules.isEmpty() && "HOLIDAY".equals(dayType)) {
+            rules = priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, "WEEKEND");
+        }
+        if (rules.isEmpty() && !"WEEKDAY".equals(dayType)) {
+            rules = priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, "WEEKDAY");
+        }
+        return rules;
+    }
+
+    private PriceRuleDocument matchPriceRule(List<PriceRuleDocument> rules, String courtId,
+                                             LocalTime slotStart, Instant now) {
+        PriceRuleDocument courtSpecific = null;
+        PriceRuleDocument facilityWide = null;
+
+        for (PriceRuleDocument rule : rules) {
+            if (rule.getValidFrom() != null && now.isBefore(rule.getValidFrom())) {
+                continue;
+            }
+            if (rule.getValidTo() != null && now.isAfter(rule.getValidTo())) {
+                continue;
+            }
+            LocalTime from = parseTimeOrDefault(rule.getFromTime(), LocalTime.MIN);
+            LocalTime to = parseTimeOrDefault(rule.getToTime(), LocalTime.MAX);
+            if (!slotStart.isBefore(from) && slotStart.isBefore(to)) {
+                if (courtId.equals(rule.getCourtId())) {
+                    courtSpecific = rule;
+                    break;
+                }
+                if (rule.getCourtId() == null || rule.getCourtId().isBlank()) {
+                    facilityWide = rule;
+                }
+            }
+        }
+        return courtSpecific != null ? courtSpecific : facilityWide;
+    }
+
+    private LocalTime parseTimeOrDefault(String value, LocalTime fallback) {
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
+        try {
+            return LocalTime.parse(value, HH_MM);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private record FacilityHours(LocalTime openTime, LocalTime closeTime, int slotMinutes) {
+    }
+}

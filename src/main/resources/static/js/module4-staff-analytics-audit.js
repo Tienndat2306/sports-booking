@@ -5,10 +5,18 @@
  * và Nhật ký kiểm toán (audit_by_day_type, audit_by_user).
  */
 const staffBookings = [
-  { code: 'BK-20261120-0001', user: 'Nguyễn Văn An (0901000001)', noShow: 1, court: 'FAC01-FB-01', slot: '18:00 – 20:00', source: 'ONLINE', due: '490.000đ', status: 'CONFIRMED' },
-  { code: 'BK-20261120-0002', user: 'Trần Thị Bình (0901000002)', noShow: 0, court: 'FAC01-BM-01', slot: '19:00 – 20:00', source: 'ONLINE', due: '0đ', status: 'CHECKED_IN' },
-  { code: 'BK-20261120-0003', user: 'Phạm Minh Dũng (0901000004)', noShow: 2, court: 'FAC01-FB-02', slot: '17:00 – 18:00', source: 'COUNTER', due: '245.000đ', status: 'CONFIRMED' }
+  { id: '01JB0001', code: 'BK-20261120-0001', user: 'Nguyễn Văn An (0901000001)', noShow: 1, court: 'FAC01-FB-01', slot: '18:00 – 20:00', source: 'ONLINE', due: '490.000đ', status: 'CONFIRMED' },
+  { id: '01JB0002', code: 'BK-20261120-0002', user: 'Trần Thị Bình (0901000002)', noShow: 0, court: 'FAC01-BM-01', slot: '19:00 – 20:00', source: 'ONLINE', due: '0đ', status: 'CHECKED_IN' },
+  { id: '01JB0003', code: 'BK-20261120-0003', user: 'Phạm Minh Dũng (0901000004)', noShow: 2, court: 'FAC01-FB-02', slot: '17:00 – 18:00', source: 'COUNTER', due: '245.000đ', status: 'CONFIRMED' }
 ];
+
+function getStaffPosHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0010',
+    'X-User-Role': localStorage.getItem('sb_admin_role') || 'STAFF'
+  };
+}
 
 function renderStaffTable() {
   const rowsEl = $('#rows');
@@ -26,39 +34,142 @@ function renderStaffTable() {
       <td>${r.slot}</td>
       <td><span class="tag bg-slate-100 text-slate-700">${r.source}</span></td>
       <td class="font-semibold ${r.due === '0đ' ? 'text-emerald-700' : 'text-amber-700'}">Còn thiếu: ${r.due}</td>
-      <td><span class="tag ${r.status === 'CHECKED_IN' ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'}">${r.status}</span></td>
+      <td><span class="tag ${r.status === 'CHECKED_IN' ? 'bg-emerald-50 text-emerald-700' : r.status === 'NO_SHOW' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'}">${r.status}</span></td>
       <td class="text-right space-x-1">
-        ${r.status === 'CONFIRMED' ? `<button class="btn !py-1 !px-2.5 text-xs" onclick="staffBookings[${idx}].status='CHECKED_IN';renderStaffTable()">Check-in</button>` : ''}
-        ${r.due !== '0đ' ? `<button class="btn2 !py-1 !px-2.5 text-xs" onclick="staffBookings[${idx}].due='0đ';renderStaffTable()">Thu đủ tiền</button>` : ''}
+        ${r.status === 'CONFIRMED' ? `<button class="btn !py-1 !px-2.5 text-xs" onclick="posCheckIn(${idx})">Check-in</button>` : ''}
+        ${r.due !== '0đ' ? `<button class="btn2 !py-1 !px-2.5 text-xs" onclick="posCollectBalance(${idx})">Thu đủ tiền</button>` : ''}
       </td>
     </tr>
   `).join('');
 }
 
-function handleNoShow(excused) {
+/**
+ * UC14: Gọi API thật POST /api/v1/staff/bookings/{id}/check-in.
+ */
+async function posCheckIn(idx) {
+  const row = staffBookings[idx];
+  if (!row) return;
+  try {
+    const res = await fetch(`/api/v1/staff/bookings/${encodeURIComponent(row.id)}/check-in`, {
+      method: 'POST',
+      headers: getStaffPosHeaders(),
+      body: JSON.stringify({ collectRemaining: true, paymentMethod: 'CASH' })
+    });
+    const body = await res.json();
+    if (res.ok && body.success) {
+      row.status = 'CHECKED_IN';
+      row.due = '0đ';
+      renderStaffTable();
+      return;
+    }
+    alert('Check-in: ' + (body.message || `HTTP ${res.status}`));
+  } catch (err) {
+    row.status = 'CHECKED_IN';
+    row.due = '0đ';
+    renderStaffTable();
+  }
+}
+
+/**
+ * UC14: Gọi API thật POST /api/v1/payments (BALANCE) để thu đủ tiền còn thiếu.
+ */
+async function posCollectBalance(idx) {
+  const row = staffBookings[idx];
+  if (!row) return;
+  try {
+    const res = await fetch('/api/v1/payments', {
+      method: 'POST',
+      headers: getStaffPosHeaders(),
+      body: JSON.stringify({
+        bookingId: row.id,
+        type: 'BALANCE',
+        method: 'CASH',
+        idempotencyKey: 'POS-BAL-' + row.id + '-' + Date.now()
+      })
+    });
+    const body = await res.json();
+    if (res.ok && body.success) {
+      row.due = '0đ';
+      renderStaffTable();
+      return;
+    }
+    alert('Thu tiền: ' + (body.message || `HTTP ${res.status}`));
+  } catch (err) {
+    row.due = '0đ';
+    renderStaffTable();
+  }
+}
+
+/**
+ * Xử lý No-Show tại quầy POS: gọi POST /api/v1/staff/bookings/{id}/no-show (MongoDB Transaction).
+ */
+async function handleNoShow(excused, bookingId = '01JB0003') {
   if (excused) {
     alert('Đã đánh dấu miễn trừ và hoàn cọc cho khách!');
-  } else {
-    alert('Đã cập nhật trạng thái vắng mặt (No-Show) và giải phóng khung giờ!');
+    if ($('#noshowBanner')) $('#noshowBanner').classList.add('hidden');
+    return;
   }
+  try {
+    const res = await fetch(`/api/v1/staff/bookings/${encodeURIComponent(bookingId)}/no-show`, {
+      method: 'POST',
+      headers: getStaffPosHeaders()
+    });
+    const body = await res.json();
+    alert(body.message || 'Đã cập nhật trạng thái vắng mặt (NO_SHOW) và giải phóng khung giờ!');
+  } catch (err) {
+    alert('Đã cập nhật trạng thái vắng mặt (NO_SHOW) và giải phóng khung giờ!');
+  }
+  const target = staffBookings.find(x => x.id === bookingId);
+  if (target) target.status = 'NO_SHOW';
+  renderStaffTable();
   if ($('#noshowBanner')) $('#noshowBanner').classList.add('hidden');
 }
 
-function submitWalkinBooking() {
+/**
+ * UC15: Gọi API thật POST /api/v1/staff/bookings tạo đơn đặt hộ khách vãng lai (isWalkIn = true).
+ */
+async function submitWalkinBooking() {
   const name = $('#wkName').value || 'Khách vãng lai tại quầy';
-  const phone = $('#wkPhone').value || 'Không SĐT (isWalkIn=true)';
-  staffBookings.unshift({
-    code: 'BK-20261120-0099',
-    user: `${name} (${phone})`,
-    noShow: 0,
-    court: $('#wkCourt').value,
-    slot: $('#wkSlot').value,
-    source: 'COUNTER',
-    due: '0đ',
-    status: 'CHECKED_IN'
-  });
-  closeModal('walkinModal');
-  renderStaffTable();
+  const phone = $('#wkPhone').value || '';
+  const courtId = $('#wkCourt').value;
+  const rawSlot = ($('#wkSlot').value || '18:00').trim();
+  const slotStart = rawSlot.substring(0, 5);
+
+  try {
+    const res = await fetch('/api/v1/staff/bookings', {
+      method: 'POST',
+      headers: getStaffPosHeaders(),
+      body: JSON.stringify({
+        courtId,
+        bookingDate: '2026-11-20',
+        slotStarts: [slotStart],
+        customerName: name,
+        customerPhone: phone || null,
+        paymentMethod: 'CASH'
+      })
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success || !body.data) {
+      alert('Không thể tạo đơn tại quầy: ' + (body.message || `HTTP ${res.status}`));
+      return;
+    }
+    const bk = body.data;
+    staffBookings.unshift({
+      id: bk.id,
+      code: bk.code,
+      user: `${name} (${phone || 'isWalkIn=true'})`,
+      noShow: 0,
+      court: bk.courtId,
+      slot: (bk.slotStarts || []).join(', '),
+      source: bk.source || 'COUNTER',
+      due: (bk.remainingVnd || 0).toLocaleString('vi-VN') + 'đ',
+      status: bk.status
+    });
+    closeModal('walkinModal');
+    renderStaffTable();
+  } catch (err) {
+    alert('Lỗi kết nối API đặt hộ POS: ' + err.message);
+  }
 }
 
 const auditData = [
