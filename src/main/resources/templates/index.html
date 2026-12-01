@@ -179,6 +179,22 @@
         </div>
       </div>
 
+      <!-- Banner phiên giữ chỗ đang hoạt động (cho phép quay lại thanh toán từ mọi tab) -->
+      <div id="activeHoldBanner" class="hidden mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-sm">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="hourglass" class="h-5 w-5 text-amber-700 shrink-0"></i>
+          <div>
+            <span class="font-bold">Bạn đang giữ chỗ chưa thanh toán:</span>
+            <span id="activeHoldBannerText" class="ml-1 text-xs sm:text-sm">--</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="activeHoldBannerTimer" class="rounded-lg bg-amber-200/80 px-2.5 py-1 font-bold tabular-nums text-amber-900">05:00</span>
+          <button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="resumeActiveHold()">Tiếp tục thanh toán</button>
+          <button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-rose-600" onclick="cancelHoldAndBack()">Hủy giữ chỗ</button>
+        </div>
+      </div>
+
       <!-- =========================================================================
            HÀNG 4 THẺ TIỆN ÍCH DÀNH CHO NGƯỜI CHƠI THỂ THAO
            ========================================================================= -->

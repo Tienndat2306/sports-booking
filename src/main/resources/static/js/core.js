@@ -87,7 +87,7 @@ function route() {
     a.classList.toggle('hover:bg-emerald-50/70', !isActive);
     a.classList.toggle('font-medium', !isActive);
 
-    const icon = a.querySelector('i');
+    const icon = a.querySelector('i, svg');
     if (icon) {
       icon.classList.toggle('text-white', isActive);
       icon.classList.toggle('text-slate-400', !isActive);
@@ -100,7 +100,11 @@ function route() {
     if ($('#pageHeaderDesc')) $('#pageHeaderDesc').textContent = page.desc;
   }
 
-  if (h === 'checkout' && typeof startCd === 'function') startCd();
+  if (h === 'checkout') {
+    if (typeof renderCheckoutSummary === 'function') renderCheckoutSummary();
+    if (typeof startCd === 'function') startCd();
+  }
+  if (typeof updateActiveHoldBanner === 'function') updateActiveHoldBanner();
   scrollTo(0, 0);
   if (window.lucide) lucide.createIcons();
 }

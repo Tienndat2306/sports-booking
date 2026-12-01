@@ -7,25 +7,26 @@
  * - UC12: Hủy đơn & Đổi lịch (POST /api/v1/bookings/{id}/cancel)
  * - UC13: Danh sách chờ Waitlist (POST /api/v1/courts/{id}/waitlist + SSE /api/v1/sse/me)
  */
+function formatLocalIsoDate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseIsoDateLocal(iso) {
+  const [y, m, d] = (iso || '').split('-').map(Number);
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
 let schedFac = 'FAC01';
 let schedSport = 'ALL';
-let schedDay = '2026-11-20';
-const schedDayOptions = [
-  { iso: '2026-11-20', label: 'T6 20/11' },
-  { iso: '2026-11-21', label: 'T7 21/11' },
-  { iso: '2026-11-22', label: 'CN 22/11' },
-  { iso: '2026-11-23', label: 'T2 23/11' },
-  { iso: '2026-11-24', label: 'T3 24/11' },
-  { iso: '2026-11-25', label: 'T4 25/11' },
-  { iso: '2026-11-26', label: 'T5 26/11' }
-];
+let schedDay = formatLocalIsoDate(new Date());
+let schedWeekStart = parseIsoDateLocal(schedDay);
 
-const slotStates = {
-  'FAC01-FB-01': { 13: 'booked', 14: 'booked', 9: 'held', 10: 'held' },
-  'FAC01-BM-02': { 3: 'mt', 4: 'mt', 13: 'booked' },
-  'FAC01-VB-01': { 12: 'booked' },
-  'FAC02-FB-01': { 13: 'booked', 14: 'booked' }
-};
+const slotStates = {};
+const slotHoldIds = {}; // courtId -> { slotIndex -> holdId }
 const slotPrices = {}; // courtId -> { slotIndex -> priceVnd }
 let sel = new Set();
 let pendingWaitlist = { courtId: '', slotStart: '' };
@@ -35,6 +36,71 @@ let checkoutMethod = 'EWALLET';
 let tm;
 let scheduleEventSource = null;
 let userEventSource = null;
+const ACTIVE_HOLD_STORAGE_KEY = 'sb_active_hold';
+
+function saveActiveHold(hold) {
+  activeHold = hold;
+  try {
+    if (hold) {
+      sessionStorage.setItem(ACTIVE_HOLD_STORAGE_KEY, JSON.stringify(hold));
+    } else {
+      sessionStorage.removeItem(ACTIVE_HOLD_STORAGE_KEY);
+    }
+  } catch (e) { /* ignore storage errors */ }
+  updateActiveHoldBanner();
+}
+
+function restoreActiveHold() {
+  try {
+    const raw = sessionStorage.getItem(ACTIVE_HOLD_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
+      activeHold = parsed;
+      startCd();
+      updateActiveHoldBanner();
+    } else {
+      sessionStorage.removeItem(ACTIVE_HOLD_STORAGE_KEY);
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function getRemainingHoldSeconds() {
+  if (!activeHold || !activeHold.expiresAt) return 0;
+  const diff = Math.floor((new Date(activeHold.expiresAt).getTime() - Date.now()) / 1000);
+  return Math.max(0, diff);
+}
+
+function updateActiveHoldBanner() {
+  const banner = $('#activeHoldBanner');
+  if (!banner) return;
+  const onCheckout = (location.hash.slice(1) || '') === 'checkout';
+  const remaining = getRemainingHoldSeconds();
+  if (!activeHold || remaining <= 0 || onCheckout) {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+  const slots = Array.isArray(activeHold.slotStarts) ? activeHold.slotStarts.join(', ') : '';
+  if ($('#activeHoldBannerText')) {
+    $('#activeHoldBannerText').textContent = `Sân ${activeHold.courtId} · Ngày ${activeHold.bookingDate} (${slots}) · Cọc ${(activeHold.depositVnd || 0).toLocaleString('vi-VN')}đ`;
+  }
+  if ($('#activeHoldBannerTimer')) {
+    $('#activeHoldBannerTimer').textContent = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function resumeActiveHold() {
+  if (!activeHold || getRemainingHoldSeconds() <= 0) {
+    saveActiveHold(null);
+    alert('Phiên giữ chỗ đã hết hạn!');
+    return;
+  }
+  renderCheckoutSummary();
+  go('checkout');
+  startCd();
+}
 
 function getBookingHeaders() {
   return {
@@ -91,16 +157,48 @@ function renderScheduleSportTabs() {
 
 function renderDaysBar() {
   const daysEl = $('#days');
+  const picker = $('#schedDatePicker');
+  if (picker) picker.value = schedDay;
   if (!daysEl) return;
-  daysEl.innerHTML = schedDayOptions
-    .map(d => `<span class="chip ${d.iso === schedDay ? 'on' : ''}" onclick="selectScheduleDay('${d.iso}', this)">${d.label}</span>`)
-    .join('');
+
+  const weekdayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const chips = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(schedWeekStart.getFullYear(), schedWeekStart.getMonth(), schedWeekStart.getDate() + i);
+    const iso = formatLocalIsoDate(d);
+    const label = `${weekdayNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    chips.push(`<span class="chip ${iso === schedDay ? 'on' : ''}" onclick="selectScheduleDay('${iso}')">${label}</span>`);
+  }
+  daysEl.innerHTML = chips.join('');
 }
 
-function selectScheduleDay(isoDay, el) {
+function selectScheduleDay(isoDay) {
+  if (!isoDay) return;
   schedDay = isoDay;
+  const chosen = parseIsoDateLocal(isoDay);
+  const diffDays = Math.floor((chosen - schedWeekStart) / 86_400_000);
+  if (diffDays < 0 || diffDays >= 7) {
+    schedWeekStart = chosen;
+  }
   sel.clear();
-  if (el) selectChip(el);
+  renderDaysBar();
+  loadFacilitySchedules();
+}
+
+function shiftScheduleWeek(deltaDays) {
+  schedWeekStart = new Date(schedWeekStart.getFullYear(), schedWeekStart.getMonth(), schedWeekStart.getDate() + deltaDays);
+  schedDay = formatLocalIsoDate(schedWeekStart);
+  sel.clear();
+  renderDaysBar();
+  loadFacilitySchedules();
+}
+
+function jumpToTodaySchedule() {
+  const todayIso = formatLocalIsoDate(new Date());
+  schedDay = todayIso;
+  schedWeekStart = parseIsoDateLocal(todayIso);
+  sel.clear();
+  renderDaysBar();
   loadFacilitySchedules();
 }
 
@@ -124,16 +222,19 @@ async function loadFacilitySchedules() {
       if (!body.success || !body.data || !Array.isArray(body.data.slots)) return;
 
       const stateMap = {};
+      const holdMap = {};
       const priceMap = {};
       body.data.slots.forEach(item => {
         const idx = slotStartToIndex(item.slotStart);
         if (idx >= 0 && idx < 17) {
           const mapped = mapApiSlotStatus(item.status);
           if (mapped) stateMap[idx] = mapped;
+          if (item.holdId) holdMap[idx] = item.holdId;
           if (item.priceVnd > 0) priceMap[idx] = item.priceVnd;
         }
       });
       slotStates[c.id] = stateMap;
+      slotHoldIds[c.id] = holdMap;
       slotPrices[c.id] = priceMap;
     }));
   } catch (err) {
@@ -258,6 +359,16 @@ function tg(k, cid) {
 }
 
 function openWaitlist(courtId, hourStr, st) {
+  // Nếu khung HELD này thuộc chính phiên giữ chỗ của người dùng hiện tại -> quay thẳng về trang thanh toán!
+  const idx = slotStartToIndex(hourStr);
+  const slotHoldId = (slotHoldIds[courtId] || {})[idx];
+  if (st === 'held' && activeHold && activeHold.holdId
+      && (slotHoldId === activeHold.holdId
+          || (activeHold.courtId === courtId && activeHold.bookingDate === schedDay
+              && Array.isArray(activeHold.slotStarts) && activeHold.slotStarts.includes(hourStr)))) {
+    resumeActiveHold();
+    return;
+  }
   pendingWaitlist = { courtId, slotStart: hourStr };
   $('#waitlistDesc').innerHTML = `Khung <b>${hourStr}</b> ngày <b>${schedDay}</b> tại sân <b>${courtId}</b> đang ở trạng thái <b>${st === 'held' ? 'Đang giữ chỗ' : 'Đã đặt'}</b>. Bạn có muốn đăng ký vào danh sách chờ ưu tiên không?`;
   openModal('waitlistModal');
@@ -324,13 +435,13 @@ async function holdAndCheckout() {
       return;
     }
 
-    activeHold = body.data;
+    saveActiveHold(body.data);
     checkoutPayMode = 'DEPOSIT';
     checkoutMethod = 'EWALLET';
     sel.clear();
     renderCheckoutSummary();
     go('checkout');
-    startCd(activeHold.holdSeconds || 300);
+    startCd();
   } catch (err) {
     alert('Lỗi kết nối API giữ chỗ: ' + err.message);
   }
@@ -375,23 +486,27 @@ function renderCheckoutSummary() {
   }
 }
 
-function startCd(seconds = 300) {
+function startCd() {
   clearInterval(tm);
-  let s = (activeHold && activeHold.holdSeconds) ? activeHold.holdSeconds : seconds;
-  const f = () => {
-    if ($('#cd')) {
-      $('#cd').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-    }
-    if (s-- <= 0) {
+  if (!activeHold) return;
+  const tick = () => {
+    const s = getRemainingHoldSeconds();
+    const formatted = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    if ($('#cd')) $('#cd').textContent = formatted;
+    if ($('#activeHoldBannerTimer')) $('#activeHoldBannerTimer').textContent = formatted;
+    if (s <= 0) {
       clearInterval(tm);
-      activeHold = null;
-      alert('Phiên giữ chỗ đã hết hạn 5 phút!');
+      const wasOnCheckout = (location.hash.slice(1) || '') === 'checkout';
+      saveActiveHold(null);
       loadFacilitySchedules();
-      go('schedule');
+      if (wasOnCheckout) {
+        alert('Phiên giữ chỗ đã hết hạn 5 phút!');
+        go('schedule');
+      }
     }
   };
-  f();
-  tm = setInterval(f, 1000);
+  tick();
+  tm = setInterval(tick, 1000);
 }
 
 /**
@@ -428,7 +543,7 @@ async function confirmBookingSuccess() {
     }
 
     const pay = body.data;
-    activeHold = null;
+    saveActiveHold(null);
     if ($('#coNote')) $('#coNote').value = '';
     alert(`Đặt sân thành công!\nMã đơn: ${pay.bookingCode}\nTrạng thái: ${pay.bookingStatus}\nĐã thanh toán (${pay.method}): ${(pay.amountVnd || 0).toLocaleString('vi-VN')}đ${note ? '\nGhi chú: ' + note : ''}`);
     await loadMyBookings();
@@ -452,7 +567,7 @@ async function cancelHoldAndBack() {
     } catch (err) {
       console.warn('Lỗi hủy hold:', err.message);
     }
-    activeHold = null;
+    saveActiveHold(null);
   }
   await loadFacilitySchedules();
   go('schedule');
@@ -597,8 +712,10 @@ function showReviewPrompt(code) {
   if (cmt) alert('Cảm ơn bạn đã gửi đánh giá sân thành công!');
 }
 
-// Khởi động kết nối dữ liệu thật & SSE khi trang khách hàng sẵn sàng
+// Khởi động kết nối dữ liệu thật, khôi phục phiên giữ chỗ & SSE khi trang khách hàng sẵn sàng
 window.addEventListener('DOMContentLoaded', () => {
+  restoreActiveHold();
+  renderDaysBar();
   if ($('#grid')) {
     connectScheduleSse(schedFac);
     connectUserNotificationSse();

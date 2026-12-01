@@ -99,7 +99,7 @@ function routeAdmin() {
     a.classList.toggle('hover:bg-emerald-50/70', !isActive);
     a.classList.toggle('font-medium', !isActive);
 
-    const icon = a.querySelector('i');
+    const icon = a.querySelector('i, svg');
     if (icon) {
       icon.classList.toggle('text-white', isActive);
       icon.classList.toggle('text-slate-400', !isActive);
