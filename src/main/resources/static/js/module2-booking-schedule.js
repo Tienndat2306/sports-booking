@@ -20,10 +20,18 @@ function parseIsoDateLocal(iso) {
   return new Date(y, m - 1, d);
 }
 
+function getMondayOfWeek(dateObj) {
+  const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const day = d.getDay(); // 0 = CN, 1 = T2, ..., 6 = T7
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMonday);
+  return d;
+}
+
 let schedFac = 'FAC01';
 let schedSport = 'ALL';
 let schedDay = formatLocalIsoDate(new Date());
-let schedWeekStart = parseIsoDateLocal(schedDay);
+let schedWeekStart = getMondayOfWeek(parseIsoDateLocal(schedDay));
 
 const slotStates = {};
 const slotHoldIds = {}; // courtId -> { slotIndex -> holdId }
@@ -159,44 +167,73 @@ function renderDaysBar() {
   const daysEl = $('#days');
   const picker = $('#schedDatePicker');
   if (picker) picker.value = schedDay;
+
+  const monday = getMondayOfWeek(schedWeekStart);
+  schedWeekStart = monday;
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+
+  if ($('#schedWeekLabel')) {
+    const fmt = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    $('#schedWeekLabel').textContent = `Tuần ${fmt(monday)} – ${fmt(sunday)}/${sunday.getFullYear()}`;
+  }
   if (!daysEl) return;
 
-  const weekdayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-  const chips = [];
+  const todayIso = formatLocalIsoDate(new Date());
+  const dayLabels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+  const cards = [];
+
   for (let i = 0; i < 7; i++) {
-    const d = new Date(schedWeekStart.getFullYear(), schedWeekStart.getMonth(), schedWeekStart.getDate() + i);
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
     const iso = formatLocalIsoDate(d);
-    const label = `${weekdayNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-    chips.push(`<span class="chip ${iso === schedDay ? 'on' : ''}" onclick="selectScheduleDay('${iso}')">${label}</span>`);
+    const isSelected = iso === schedDay;
+    const isToday = iso === todayIso;
+    const isWeekend = i >= 5;
+    const dateShort = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+    const baseStyle = isSelected
+      ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+      : isWeekend
+        ? 'bg-amber-50/60 border-amber-200 text-slate-700 hover:border-emerald-500'
+        : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-500';
+    const subTextStyle = isSelected
+      ? 'text-emerald-100'
+      : isWeekend ? 'text-amber-700' : 'text-slate-400';
+
+    cards.push(`
+      <button type="button" onclick="selectScheduleDay('${iso}')"
+        class="flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition cursor-pointer ${baseStyle}">
+        <span class="text-[11px] font-semibold ${subTextStyle}">${dayLabels[i]}</span>
+        <span class="mt-0.5 text-sm font-bold tabular-nums">${dateShort}</span>
+        ${isToday ? `<span class="mt-0.5 rounded-full px-1.5 text-[10px] font-semibold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'}">Hôm nay</span>` : '<span class="mt-0.5 h-3.5"></span>'}
+      </button>
+    `);
   }
-  daysEl.innerHTML = chips.join('');
+  daysEl.innerHTML = cards.join('');
 }
 
 function selectScheduleDay(isoDay) {
   if (!isoDay) return;
   schedDay = isoDay;
-  const chosen = parseIsoDateLocal(isoDay);
-  const diffDays = Math.floor((chosen - schedWeekStart) / 86_400_000);
-  if (diffDays < 0 || diffDays >= 7) {
-    schedWeekStart = chosen;
-  }
+  schedWeekStart = getMondayOfWeek(parseIsoDateLocal(isoDay));
   sel.clear();
   renderDaysBar();
   loadFacilitySchedules();
 }
 
 function shiftScheduleWeek(deltaDays) {
-  schedWeekStart = new Date(schedWeekStart.getFullYear(), schedWeekStart.getMonth(), schedWeekStart.getDate() + deltaDays);
-  schedDay = formatLocalIsoDate(schedWeekStart);
+  const current = parseIsoDateLocal(schedDay);
+  current.setDate(current.getDate() + deltaDays);
+  schedDay = formatLocalIsoDate(current);
+  schedWeekStart = getMondayOfWeek(current);
   sel.clear();
   renderDaysBar();
   loadFacilitySchedules();
 }
 
 function jumpToTodaySchedule() {
-  const todayIso = formatLocalIsoDate(new Date());
-  schedDay = todayIso;
-  schedWeekStart = parseIsoDateLocal(todayIso);
+  const today = new Date();
+  schedDay = formatLocalIsoDate(today);
+  schedWeekStart = getMondayOfWeek(today);
   sel.clear();
   renderDaysBar();
   loadFacilitySchedules();
