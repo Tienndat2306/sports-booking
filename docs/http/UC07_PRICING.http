@@ -1,0 +1,54 @@
+# Templates only. Never commit real bearer tokens.
+@baseUrl = http://localhost:8080
+@ownerToken = REPLACE_WITH_OWNER_SESSION_TOKEN
+@facilityId = REPLACE_WITH_OWN_ACTIVE_FACILITY_ID
+@courtId = REPLACE_WITH_ACTIVE_BADMINTON_COURT_ID
+@ruleId = REPLACE_WITH_PRICE_RULE_ID
+
+### List all rules including historical and future rules
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/price-rules?page=0&size=20
+Authorization: Bearer {{ownerToken}}
+
+### List general weekday badminton prices
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/price-rules?sportCode=BADMINTON&dayType=WEEKDAY&scope=GENERAL
+Authorization: Bearer {{ownerToken}}
+
+### Create general price. Existing overlapping seed prices cause 409, not overwrite.
+POST {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/price-rules
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "sportCode": "BADMINTON",
+  "courtId": null,
+  "dayType": "WEEKDAY",
+  "band": "PEAK",
+  "fromTime": "17:00",
+  "toTime": "22:00",
+  "priceVnd": 120000,
+  "validFrom": "2026-01-01T00:00:00Z",
+  "validTo": null
+}
+
+### Edit full rule data. sportCode/courtId must match existing rule scope.
+PUT {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/price-rules/{{ruleId}}
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "sportCode": "BADMINTON",
+  "courtId": null,
+  "dayType": "WEEKDAY",
+  "band": "PEAK",
+  "fromTime": "17:00",
+  "toTime": "22:00",
+  "priceVnd": 130000,
+  "validFrom": "2026-01-01T00:00:00Z",
+  "validTo": null
+}
+
+### Public quote: does not hold or book the slot
+GET {{baseUrl}}/api/v1/courts/{{courtId}}/price?day=2026-11-26&slotStart=18:00
+
+### Closing-time slot must return 400 for a facility closing at 22:00
+GET {{baseUrl}}/api/v1/courts/{{courtId}}/price?day=2026-11-26&slotStart=22:00

@@ -1,0 +1,38 @@
+@baseUrl = http://localhost:8080
+@adminToken = REPLACE_WITH_ADMIN_REDIS_SESSION
+@nonAdminToken = REPLACE_WITH_STAFF_OWNER_OR_CUSTOMER_SESSION
+@userId = REPLACE_WITH_ACTOR_ID
+@nextCursor = REPLACE_WITH_RESPONSE_NEXT_CURSOR
+
+### Ngày và loại, mới nhất trước; trang đầu
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=DATA_CHANGE&size=20
+Authorization: Bearer {{adminToken}}
+
+### Trang sau: giữ nguyên bộ lọc, dùng nextCursor trả về
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=DATA_CHANGE&size=20&cursor={{nextCursor}}
+Authorization: Bearer {{adminToken}}
+
+### Theo người THỰC HIỆN và tháng, không trộn day/type
+GET {{baseUrl}}/api/v1/admin/audit?userId={{userId}}&month=2026-11&size=20
+Authorization: Bearer {{adminToken}}
+
+### Phiên khác ADMIN: 403 dù header tự khai ADMIN
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=LOGIN
+Authorization: Bearer {{nonAdminToken}}
+X-User-Role: ADMIN
+
+### Không phiên: 401
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=LOGIN
+X-User-Role: ADMIN
+
+### Thiếu loại: 400
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26
+Authorization: Bearer {{adminToken}}
+
+### Trộn nhóm: 400
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=LOGIN&userId={{userId}}&month=2026-11
+Authorization: Bearer {{adminToken}}
+
+### Cursor sai: 400, không gửi Cassandra
+GET {{baseUrl}}/api/v1/admin/audit?day=2026-11-26&type=LOGIN&cursor=invalid
+Authorization: Bearer {{adminToken}}

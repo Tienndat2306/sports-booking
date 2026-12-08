@@ -181,7 +181,8 @@ Mỗi người ghi API của mình vào `docs/api.md` **trước khi cài đặt
 **Tài khoản (B)**
 | Phương thức | Đường dẫn | Mô tả | Vai trò |
 |---|---|---|---|
-| POST | `/auth/register`, `/auth/login`, `/auth/logout` | Đăng ký, đăng nhập, đăng xuất | Tất cả |
+| POST | `/auth/google` | Đăng nhập hoặc đăng ký bằng Google ID token đã xác minh | Công khai |
+| POST | `/auth/logout` | Thu hồi phiên Redis hiện tại | Đã đăng nhập, Bearer token |
 | GET, PUT | `/me` | Xem, sửa hồ sơ | Đã đăng nhập |
 | GET | `/admin/users` | Danh sách tài khoản | Quản trị |
 | PATCH | `/admin/users/{id}/status`, `/admin/users/{id}/role` | Khóa/mở khóa, phân quyền | Quản trị |

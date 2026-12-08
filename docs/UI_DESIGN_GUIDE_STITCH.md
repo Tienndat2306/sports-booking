@@ -2,6 +2,29 @@
 **Hệ thống Quản lý Sân Thể thao & Đặt lịch (HUIT Sports)**  
 **Áp dụng cho:** Tất cả thành viên trong nhóm phát triển Frontend & Giao diện đồ án.
 
+## Yêu cầu bắt buộc trước khi thiết kế
+
+Giao diện phải có câu chữ tự nhiên và hình ảnh rõ nghĩa, tránh rập khuôn, khó hiểu. Người dùng cần hiểu ngay màn hình dùng để làm gì và nút bấm sẽ thực hiện việc gì. Quy tắc áp dụng cho cả bản xem trước và giao diện nối API.
+
+- **Câu chữ:** dùng tiếng Việt quen thuộc, ngắn gọn, đúng nghiệp vụ sân thể thao; tránh dịch máy, khẩu hiệu sáo rỗng, lời quảng cáo phóng đại và đoạn giới thiệu dài không cần thiết.
+- **Nhãn và thông báo:** tên nút là hành động cụ thể như “Thêm danh mục”, “Lưu thay đổi”, “Ngừng áp dụng”. Lỗi phải nói rõ vấn đề và cách xử lý; không hiển thị nguyên mã lỗi hoặc stack trace thay cho lời giải thích.
+- **Thuật ngữ:** dùng “Nhật ký hoạt động”, “Nhân viên”, “Chủ cơ sở” trên UI thay cho nhãn Audit/STAFF/OWNER khi không cần mã kỹ thuật. Không đưa tên CSDL, API, JSON, DTO hoặc token vào hướng dẫn người dùng thông thường. Các mã và hợp đồng API trong source vẫn giữ nguyên.
+- **Hình ảnh:** ưu tiên ảnh sân/môn thể thao rõ ràng, đúng nội dung, có nguồn sử dụng phù hợp. Tránh ảnh lạ không liên quan, hình khó hiểu, chữ giả, logo sai hoặc chi tiết méo. Không thêm ảnh chỉ để lấp khoảng trống trong màn hình quản lý.
+- **Icon:** dùng Lucide nhất quán; đi kèm nhãn cho hành động dễ nhầm. Không thay toàn bộ nhãn nút bằng icon hoặc emoji khó đoán.
+- **Trang trí:** giữ nền sáng và Emerald đã quy định; bo góc/bóng nhẹ có chừng mực. Không lạm dụng gradient, hiệu ứng phát sáng, hoạt ảnh hoặc hàng thẻ số liệu không phục vụ chức năng.
+- **Dữ liệu:** không dựng số liệu, nhận xét hoặc thông báo lưu thành công giả. Dữ liệu trong bản xem trước phải được ghi rõ là minh họa.
+
+| Tránh | Dùng |
+| --- | --- |
+| “Tối ưu hóa hệ sinh thái quản trị thông minh vượt trội” | “Quản lý danh mục dùng chung” |
+| “Submit metadata” | “Lưu thay đổi” và các trường có nhãn cụ thể |
+| Chỉ hiện “FORBIDDEN” | “Bạn không có quyền sử dụng chức năng này.” |
+| Icon không nhãn cho thao tác tắt danh mục | Nút “Ngừng áp dụng” |
+
+**Thứ tự làm FE phần B:** chỉ thiết kế một chức năng mỗi lần, bắt đầu UC21. Cho xem mẫu màn hình danh sách và form thêm/sửa, chờ người dùng duyệt rồi mới nối API. Hoàn tất và kiểm tra chức năng đó trước khi chuyển UC tiếp theo. Code FE hiện có là đầu vào tham khảo, không đồng nghĩa người dùng đã duyệt thiết kế.
+
+**Kiểm tra trước khi bàn giao:** đọc lại toàn bộ câu chữ như người sử dụng sân; bỏ từ khó hiểu và chi tiết trang trí thừa; kiểm tra hình/icon đúng nghĩa; xác nhận không có số liệu giả hoặc thông báo thành công không đúng thực tế. Không cam kết che giấu công cụ thiết kế; đánh giá bằng chất lượng sử dụng thực tế.
+
 ---
 
 ## 1. Nguyên tắc Bố cục Cốt lõi của Hệ thống (Layout Architecture)

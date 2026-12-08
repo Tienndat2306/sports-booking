@@ -7,6 +7,8 @@ Hệ thống áp dụng kiến trúc **Polyglot Persistence** kết hợp đồn
 
 ## 1. Các Cổng Giao diện Chính của Hệ thống
 
+**Trước khi thiết kế/chỉnh FE:** xem [quy chuẩn giao diện](docs/UI_DESIGN_GUIDE_STITCH.md). Dùng câu chữ tiếng Việt tự nhiên, hình ảnh dễ hiểu, phù hợp nghiệp vụ quản lý sân thể thao.
+
 Sau khi khởi động ứng dụng, bạn có thể truy cập 3 phân hệ độc lập:
 
 | Phân hệ | Đường dẫn (URL) | Đối tượng sử dụng | Mô tả chức năng |
@@ -56,6 +58,10 @@ Khi cả 4 hệ CSDL đều báo `"status": "UP"`, hệ thống đã sẵn sàng
 ---
 
 ## 4. Tài liệu hướng dẫn chi tiết trong thư mục `docs/`
+
+**BE xác thực hiện dùng Google ID token đã xác minh và phiên Bearer trên Redis.** Các cách đăng nhập bằng email mẫu và header `X-User-*` không còn cấp quyền. Xem [hướng dẫn auth hiện tại](docs/HUONG_DAN_DANG_NHAP_DANG_XUAT.md) trước khi tích hợp FE hoặc thử tài khoản quản trị. Với DB đã khởi tạo trước đó, cần chạy lại script tạo chỉ mục để bổ sung unique index `googleSubject`.
+
+* [Hợp đồng API phần B](docs/api.md): các API đã có code, quy tắc xác thực và chi tiết từng UC.
 
 Dự án được tổ chức gọn gàng với các tài liệu hướng dẫn chuyên sâu đặt tại thư mục [`docs/`](file:///D:/NoSQL/DoAn/sportsbooking/docs/):
 
@@ -229,7 +235,7 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
 
 ## 8. Tài khoản Mẫu để Kiểm thử
 
-Khi vừa khởi động xong CSDL, bạn có thể dùng ngay các tài khoản mẫu sau:
+Seed tạo các bản ghi sau để minh họa dữ liệu và vai trò. Đây không phải cơ chế đăng nhập bằng email mẫu; API hiện yêu cầu Google ID token thật và phiên Redis.
 
 * **Khách hàng (`CUSTOMER`):** `an@example.com` (hoặc email Google của bạn sau khi đăng nhập).
 * **Nhân viên trực sân (`STAFF`):** `staff@example.com` (SĐT `0901000010`).
