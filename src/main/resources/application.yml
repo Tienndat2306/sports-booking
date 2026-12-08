@@ -50,6 +50,9 @@ app:
   timezone: Asia/Ho_Chi_Minh
   auth:
     google-client-id: ${GOOGLE_CLIENT_ID:389791032309-ha38ggklmlvjejqnvdeucoora43nn191.apps.googleusercontent.com}
+    session-ttl-seconds: ${AUTH_SESSION_TTL_SECONDS:28800}
+    login-max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:10}
+    login-window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:60}
   booking:
     max-advance-days: 30
     default-hold-seconds: 300

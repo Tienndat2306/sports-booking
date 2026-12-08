@@ -5,5 +5,6 @@ public record AuthResponse(
         String userId,
         String fullName,
         String phone,
-        String role
+        String role,
+        long expiresIn
 ) {}

@@ -18,11 +18,15 @@ public class UserDocument {
     private String fullName;
     private String phone;
     private String email;
+    private String username;
+    private String googleSubject;   // Stable, verified Google sub; never supplied directly by the browser.
     private String passwordHash;
     private String status;          // ACTIVE | LOCKED
+    private long authVersion;       // Incremented atomically when role/status changes to revoke old sessions.
     private Profile profile;
     private int noShowCount;
     private BookingRestriction bookingRestriction;
+    private long restrictionVersion;
     private List<Note> notes;
     private List<String> facilityIds;
     private boolean isWalkIn;
@@ -68,6 +72,7 @@ public class UserDocument {
     }
 
     public static class Note {
+        private String facilityId;
         private Instant at;
         private String by;
         private String text;
@@ -79,6 +84,9 @@ public class UserDocument {
             this.by = by;
             this.text = text;
         }
+
+        public String getFacilityId() { return facilityId; }
+        public void setFacilityId(String facilityId) { this.facilityId = facilityId; }
 
         public Instant getAt() { return at; }
         public void setAt(Instant at) { this.at = at; }
@@ -98,16 +106,24 @@ public class UserDocument {
     public void setPhone(String phone) { this.phone = phone; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+    public String getUsername() { return username; }
+    public void setUsername(String username) { this.username = username; }
+    public String getGoogleSubject() { return googleSubject; }
+    public void setGoogleSubject(String googleSubject) { this.googleSubject = googleSubject; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public long getAuthVersion() { return authVersion; }
+    public void setAuthVersion(long authVersion) { this.authVersion = authVersion; }
     public Profile getProfile() { return profile; }
     public void setProfile(Profile profile) { this.profile = profile; }
     public int getNoShowCount() { return noShowCount; }
     public void setNoShowCount(int noShowCount) { this.noShowCount = noShowCount; }
     public BookingRestriction getBookingRestriction() { return bookingRestriction; }
     public void setBookingRestriction(BookingRestriction bookingRestriction) { this.bookingRestriction = bookingRestriction; }
+    public long getRestrictionVersion() { return restrictionVersion; }
+    public void setRestrictionVersion(long restrictionVersion) { this.restrictionVersion = restrictionVersion; }
     public List<Note> getNotes() { return notes; }
     public void setNotes(List<Note> notes) { this.notes = notes; }
     public List<String> getFacilityIds() { return facilityIds; }

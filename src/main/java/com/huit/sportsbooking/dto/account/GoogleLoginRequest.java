@@ -1,7 +1,7 @@
 package com.huit.sportsbooking.dto.account;
 
 /**
- * DTO yêu cầu đăng nhập / đăng ký bằng tài khoản Google.
+ * Only idToken is used for authentication. Legacy display fields are ignored by the backend.
  */
 public record GoogleLoginRequest(
         String idToken,
