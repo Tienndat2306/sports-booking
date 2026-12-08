@@ -22,6 +22,7 @@ public class PriceRuleDocument {
     private long priceVnd;
     private Instant validFrom;
     private Instant validTo;
+    private long catalogVersion;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -45,4 +46,6 @@ public class PriceRuleDocument {
     public void setValidFrom(Instant validFrom) { this.validFrom = validFrom; }
     public Instant getValidTo() { return validTo; }
     public void setValidTo(Instant validTo) { this.validTo = validTo; }
+    public long getCatalogVersion() { return catalogVersion; }
+    public void setCatalogVersion(long catalogVersion) { this.catalogVersion = catalogVersion; }
 }
