@@ -1,53 +1,194 @@
-<!DOCTYPE html>
-<html lang="vi" xmlns:th="http://www.thymeleaf.org">
-<body>
-<!-- [Module 1] Màn hình Hồ sơ cá nhân & Trình độ thể thao (UC03) -->
-<div th:fragment="profileCard" class="card space-y-4">
-  <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+<!DOCTYPE html><html lang="vi" xmlns:th="http://www.thymeleaf.org"><body>
+<div th:fragment="profileCard" id="b-profile-card" class="rounded-2xl border border-[#e2e8f0] bg-white p-4 sm:p-6 shadow-sm space-y-6 min-w-0">
+
+  <!-- Phần đầu Card -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+    <div class="flex items-center gap-3.5 min-w-0">
+      <div id="b-profile-avatar" class="h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#047857] font-bold text-lg grid place-items-center shrink-0">?</div>
+      <div class="min-w-0 space-y-0.5">
+        <h2 class="text-lg sm:text-xl font-bold text-[#0f172a] tracking-tight truncate">Hồ sơ cá nhân &amp; Trình độ</h2>
+        <p class="text-xs sm:text-sm text-slate-500">Cập nhật họ tên, số điện thoại và các môn thể thao bạn tham gia.</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button id="b-profile-pw-open" type="button" class="hidden inline-flex items-center justify-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-sm font-semibold text-[#0f172a] hover:border-[#059669] hover:text-[#047857] hover:bg-emerald-50 transition cursor-pointer">
+        <i data-lucide="key-round" class="h-4 w-4"></i>
+        <span>Đổi mật khẩu</span>
+      </button>
+      <button id="b-profile-reload" type="button" class="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-sm font-semibold text-[#0f172a] hover:border-[#059669] hover:text-[#047857] hover:bg-emerald-50 disabled:opacity-55 disabled:cursor-not-allowed transition cursor-pointer">
+        <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+        <span>Tải lại</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Thông báo trạng thái chung (lưu thành công, cảnh báo đồng bộ, lỗi, chưa đăng nhập) -->
+  <div id="b-profile-status" class="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs sm:text-sm font-medium text-slate-700" role="status" aria-live="polite">Đang tải hồ sơ…</div>
+
+  <!-- Trạng thái Đang tải -->
+  <div id="b-profile-loading" class="space-y-4 py-2" aria-live="polite">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="space-y-2"><div class="h-3.5 w-24 rounded bg-slate-100 animate-pulse"></div><div class="h-10 w-full rounded-xl bg-slate-100 animate-pulse"></div></div>
+      <div class="space-y-2"><div class="h-3.5 w-20 rounded bg-slate-100 animate-pulse"></div><div class="h-10 w-full rounded-xl bg-slate-100 animate-pulse"></div></div>
+      <div class="space-y-2"><div class="h-3.5 w-28 rounded bg-slate-100 animate-pulse"></div><div class="h-10 w-full rounded-xl bg-slate-100 animate-pulse"></div></div>
+      <div class="space-y-2"><div class="h-3.5 w-28 rounded bg-slate-100 animate-pulse"></div><div class="h-10 w-full rounded-xl bg-slate-100 animate-pulse"></div></div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+      <div class="h-24 w-full rounded-2xl bg-slate-100 animate-pulse"></div>
+      <div class="h-24 w-full rounded-2xl bg-slate-100 animate-pulse"></div>
+    </div>
+  </div>
+
+  <!-- Trạng thái Chưa đăng nhập -->
+  <div id="b-profile-unauth" class="hidden py-10 px-4 text-center space-y-4">
+    <div class="mx-auto h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#059669] grid place-items-center">
+      <i data-lucide="user-round" class="h-6 w-6"></i>
+    </div>
+    <div class="space-y-1.5 max-w-md mx-auto">
+      <h3 class="text-base sm:text-lg font-bold text-[#0f172a]">Bạn chưa đăng nhập</h3>
+      <p class="text-xs sm:text-sm text-slate-600">Vui lòng đăng nhập bằng tài khoản Google để xem và cập nhật hồ sơ cá nhân, môn yêu thích và trình độ chơi thể thao.</p>
+    </div>
+    <div class="pt-1 flex justify-center">
+      <a href="/login" class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition">
+        <i data-lucide="log-in" class="h-4 w-4"></i>
+        <span>Đăng nhập bằng Google</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Trạng thái Lỗi tải dữ liệu -->
+  <div id="b-profile-load-error" class="hidden rounded-2xl border border-rose-200 bg-rose-50/70 p-6 text-center space-y-3" role="alert">
+    <div class="mx-auto h-11 w-11 rounded-full bg-rose-100 text-rose-600 grid place-items-center">
+      <i data-lucide="alert-triangle" class="h-5 w-5"></i>
+    </div>
+    <div class="space-y-1">
+      <h3 class="text-base font-bold text-rose-900">Không tải được thông tin hồ sơ</h3>
+      <p id="b-profile-load-error-msg" class="text-xs sm:text-sm text-rose-700 max-w-md mx-auto"></p>
+    </div>
     <div>
-      <h2 class="text-lg font-bold">Hồ sơ cá nhân & Trình độ môn chơi</h2>
-      <p class="text-xs text-slate-500 mt-0.5">Cập nhật thông tin và trình độ để nhận gợi ý bạn chơi phù hợp</p>
-    </div>
-    <span class="tag bg-emerald-50 text-emerald-700">Thông tin cá nhân</span>
-  </div>
-  <div class="grid gap-3 sm:grid-cols-2 text-sm">
-    <label>Mã người dùng<input class="in mt-1 bg-slate-50" value="01JU0001" readonly></label>
-    <label>Họ và tên<input id="profName" class="in mt-1" value="Nguyễn Văn An"></label>
-    <label>Số điện thoại<input class="in mt-1" value="0901000001"></label>
-    <label>Email<input class="in mt-1" value="an@example.com"></label>
-  </div>
-  <div class="rounded-xl bg-emerald-50/60 border border-emerald-100 p-3.5 text-xs space-y-2">
-    <b class="text-emerald-900">Trình độ môn chơi (Cấp độ 1 – 5):</b>
-    <div class="grid grid-cols-3 gap-2.5 pt-1">
-      <label class="font-medium text-slate-700">Bóng đá 5v5
-        <select class="in mt-1">
-          <option value="1">Cấp 1 – Mới chơi</option>
-          <option value="2">Cấp 2 – Trung bình</option>
-          <option value="3" selected>Cấp 3 – Khá</option>
-          <option value="4">Cấp 4 – Tốt</option>
-          <option value="5">Cấp 5 – Bán chuyên</option>
-        </select>
-      </label>
-      <label class="font-medium text-slate-700">Cầu lông
-        <select class="in mt-1">
-          <option value="1">Cấp 1 – Mới chơi</option>
-          <option value="2" selected>Cấp 2 – Trung bình</option>
-          <option value="3">Cấp 3 – Khá</option>
-          <option value="4">Cấp 4 – Tốt</option>
-        </select>
-      </label>
-      <label class="font-medium text-slate-700">Bóng chuyền
-        <select class="in mt-1">
-          <option value="0" selected>Chưa đăng ký</option>
-          <option value="2">Cấp 2 – Trung bình</option>
-          <option value="3">Cấp 3 – Khá</option>
-        </select>
-      </label>
+      <button id="b-profile-retry" type="button" class="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-100 transition cursor-pointer">
+        <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
+        <span>Thử lại</span>
+      </button>
     </div>
   </div>
-  <div class="flex justify-end">
-    <button class="btn" onclick="$('#currentUserLabel').textContent=$('#profName').value;alert('Đã lưu thông tin hồ sơ thành công!')">Lưu hồ sơ cá nhân</button>
+
+  <!-- Biểu mẫu hồ sơ -->
+  <form id="b-profile-form" class="space-y-6" hidden novalidate>
+    <!-- 1. Thông tin tài khoản -->
+    <div class="space-y-3.5">
+      <div class="flex items-center gap-2">
+        <i data-lucide="id-card" class="h-4 w-4 text-[#059669]"></i>
+        <h3 class="text-sm font-bold text-[#0f172a]">Thông tin tài khoản</h3>
+      </div>
+
+      <input id="b-profile-userid" name="userId" type="hidden">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="b-profile-email" class="text-xs font-semibold text-slate-700">Email</label>
+            <span class="text-[11px] font-medium text-slate-400">Chỉ đọc</span>
+          </div>
+          <input id="b-profile-email" name="email" type="email" readonly class="w-full rounded-xl border border-[#e2e8f0] bg-slate-100 px-3.5 py-2.5 text-sm text-slate-600 outline-none cursor-not-allowed">
+        </div>
+
+        <div>
+          <label for="b-profile-fullname" class="block text-xs font-semibold text-slate-700 mb-1.5">
+            Họ và tên <span class="text-rose-600">*</span>
+          </label>
+          <input id="b-profile-fullname" name="fullName" type="text" required maxlength="150" placeholder="Nhập họ và tên của bạn" class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#059669]">
+          <p id="b-profile-fullname-err" class="hidden text-[11px] font-medium text-rose-600 mt-1"></p>
+        </div>
+
+        <div>
+          <label for="b-profile-phone" class="block text-xs font-semibold text-slate-700 mb-1.5">Số điện thoại</label>
+          <input id="b-profile-phone" name="phone" type="tel" maxlength="13" placeholder="VD: 0901000001" class="w-full rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2.5 text-sm text-[#0f172a] outline-none focus:border-[#059669]">
+          <p class="text-[11px] text-slate-500 mt-1">Gồm 10 số bắt đầu bằng 0 hoặc +84; có thể để trống để xóa.</p>
+          <p id="b-profile-phone-err" class="hidden text-[11px] font-medium text-rose-600 mt-1"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 & 3. Môn thể thao yêu thích và Trình độ -->
+    <div class="space-y-3.5 pt-2 border-t border-slate-100">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2">
+            <i data-lucide="medal" class="h-4 w-4 text-[#059669]"></i>
+            <h3 class="text-sm font-bold text-[#0f172a]">Môn thể thao yêu thích &amp; Trình độ</h3>
+          </div>
+          <p class="text-xs text-slate-500">Chọn môn bạn muốn tham gia. Với mỗi môn đã chọn, bạn có thể khai báo trình độ từ 1 đến 5.</p>
+        </div>
+        <span id="b-profile-sports-count" class="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#047857] shrink-0 self-start sm:self-center">Đã chọn 0 môn</span>
+      </div>
+
+      <div id="b-profile-sports" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </div>
+
+    <!-- 4. Hành động lưu / hoàn tác -->
+    <div class="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+      <button id="b-profile-revert" type="button" disabled class="inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-[#059669] hover:text-[#047857] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer">Hoàn tác</button>
+      <button id="b-profile-submit" type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 disabled:cursor-not-allowed px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition cursor-pointer">
+        <i data-lucide="check" class="h-4 w-4"></i>
+        <span>Lưu thay đổi</span>
+      </button>
+    </div>
+  </form>
+
+  <!-- Hộp thoại xác nhận bỏ thay đổi chưa lưu -->
+  <div id="b-profile-discard-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="b-profile-discard-title">
+    <div class="w-full max-w-md rounded-2xl border border-[#e2e8f0] bg-white p-5 space-y-4 shadow-xl">
+      <div class="flex items-start gap-3">
+        <div class="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 grid place-items-center shrink-0">
+          <i data-lucide="alert-triangle" class="h-5 w-5"></i>
+        </div>
+        <div class="space-y-1">
+          <h3 id="b-profile-discard-title" class="text-base font-bold text-[#0f172a]">Bỏ các thay đổi chưa lưu?</h3>
+          <p id="b-profile-discard-desc" class="text-xs sm:text-sm text-slate-600">Bạn đang có thay đổi chưa lưu. Nếu tiếp tục, các chỉnh sửa vừa nhập sẽ bị hủy.</p>
+        </div>
+      </div>
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+        <button id="b-profile-discard-cancel" type="button" class="inline-flex items-center justify-center rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-[#059669] hover:text-[#047857] transition cursor-pointer">Giữ lại sửa tiếp</button>
+        <button id="b-profile-discard-confirm" type="button" class="inline-flex items-center justify-center rounded-xl bg-[#059669] hover:bg-[#047857] px-4 py-2 text-sm font-semibold text-white transition cursor-pointer">Bỏ thay đổi</button>
+      </div>
+    </div>
   </div>
+  <!-- Modal Đổi / Đặt mật khẩu -->
+  <div id="b-pw-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4" role="dialog" aria-modal="true" aria-labelledby="b-pw-modal-title">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div>
+          <h3 id="b-pw-modal-title" class="text-base font-bold text-slate-900">Đổi mật khẩu</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Nếu tài khoản Google chưa từng đặt mật khẩu, có thể bỏ trống mật khẩu hiện tại.</p>
+        </div>
+        <button id="b-pw-close" type="button" aria-label="Đóng" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="h-5 w-5"></i>
+        </button>
+      </div>
+      <form id="b-pw-form" class="p-5 space-y-3.5" novalidate>
+        <div id="b-pw-status" class="hidden rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium" role="alert"></div>
+        <div>
+          <label for="b-pw-current" class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu hiện tại</label>
+          <input id="b-pw-current" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu hiện tại (nếu đã có)"
+                 class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+        </div>
+        <div>
+          <label for="b-pw-new" class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+          <input id="b-pw-new" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Nhập mật khẩu mới"
+                 class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+        </div>
+        <div>
+          <label for="b-pw-confirm" class="block text-xs font-semibold text-slate-700 mb-1">Nhập lại mật khẩu mới</label>
+          <input id="b-pw-confirm" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Xác nhận mật khẩu mới"
+                 class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="b-pw-cancel" type="button" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Hủy</button>
+          <button id="b-pw-submit" type="submit" class="rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 px-4 py-2 text-sm font-semibold text-white cursor-pointer">Lưu mật khẩu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
 </div>
-</body>
-</html>
+</body></html>
