@@ -73,6 +73,7 @@ function go(p) {
 function route() {
   const initialTab = window.INITIAL_TAB || 'home';
   const h = location.hash.slice(1) || initialTab;
+  document.body.dataset.view = h;
 
   document.querySelectorAll('.scr').forEach(s => s.classList.toggle('show', s.id === h));
 
@@ -84,13 +85,15 @@ function route() {
     a.classList.toggle('font-semibold', isActive);
 
     a.classList.toggle('text-slate-600', !isActive);
+    a.classList.toggle('hover:text-emerald-700', !isActive);
     a.classList.toggle('hover:bg-emerald-50/70', !isActive);
     a.classList.toggle('font-medium', !isActive);
 
-    const icon = a.querySelector('i');
+    const icon = a.querySelector('i, svg');
     if (icon) {
       icon.classList.toggle('text-white', isActive);
       icon.classList.toggle('text-slate-400', !isActive);
+      icon.classList.toggle('group-hover:text-emerald-600', !isActive);
     }
   });
 
@@ -127,125 +130,5 @@ function selectChip(el) {
   el.classList.add('on');
 }
 
-/* =====================================================================
- * XỬ LÝ ĐĂNG NHẬP / ĐĂNG KÝ BẰNG GOOGLE (UC01, UC02)
- * ===================================================================== */
-
-async function executeGoogleAuth(email, name, role) {
-  try {
-    const res = await fetch('/api/v1/auth/google', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001'
-      },
-      body: JSON.stringify({
-        email: email,
-        name: name,
-        role: role || 'CUSTOMER'
-      })
-    });
-
-    const data = await res.json();
-    if (data.success && data.data) {
-      const auth = data.data;
-      localStorage.setItem('sb_user_id', auth.userId);
-      localStorage.setItem('sb_token', auth.token);
-      localStorage.setItem('sb_name', auth.fullName);
-      localStorage.setItem('sb_role', auth.role);
-      localStorage.setItem('sb_email', email);
-
-      updateAuthUi(auth);
-      alert(`Đăng nhập Google thành công!\nChào mừng: ${auth.fullName} (${auth.role})`);
-    } else {
-      alert('Đăng nhập thất bại: ' + (data.message || 'Lỗi không xác định'));
-    }
-  } catch (err) {
-    console.error('Lỗi gọi API Google Auth:', err);
-    alert('Lỗi kết nối máy chủ API: ' + err.message);
-  }
-}
-
-function loginWithGooglePrompt() {
-  const email = prompt('Nhập địa chỉ Gmail của bạn để đăng nhập:', 'an.nguyen@gmail.com');
-  if (email && email.trim()) {
-    const defaultName = email.split('@')[0];
-    executeGoogleAuth(email.trim(), defaultName, 'CUSTOMER');
-  }
-}
-
-function loginWithCustomGoogleEmail() {
-  const input = $('#customGoogleEmail');
-  if (!input || !input.value.trim()) {
-    alert('Vui lòng nhập địa chỉ email Google hợp lệ!');
-    return;
-  }
-  const email = input.value.trim();
-  const name = email.split('@')[0];
-  executeGoogleAuth(email, name, 'CUSTOMER');
-}
-
-function handleGoogleLogout() {
-  localStorage.removeItem('sb_user_id');
-  localStorage.removeItem('sb_token');
-  localStorage.removeItem('sb_name');
-  localStorage.removeItem('sb_role');
-  localStorage.removeItem('sb_email');
-
-  const statusBox = $('#authStatusBox');
-  if (statusBox) statusBox.classList.add('hidden');
-
-  const userLabel = $('#currentUserLabel');
-  if (userLabel) userLabel.textContent = 'Khách vãng lai';
-  if ($('#currentUserRoleTag')) $('#currentUserRoleTag').textContent = 'Chưa đăng nhập';
-  if ($('#userAvatarChar')) $('#userAvatarChar').textContent = '?';
-
-  alert('Đã đăng xuất tài khoản!');
-}
-
-function updateAuthUi(auth) {
-  const statusBox = $('#authStatusBox');
-  if (statusBox) statusBox.classList.remove('hidden');
-
-  if ($('#authUserId')) $('#authUserId').textContent = auth.userId || '--';
-  if ($('#authUserName')) $('#authUserName').textContent = auth.fullName || '--';
-  if ($('#authUserEmail')) $('#authUserEmail').textContent = localStorage.getItem('sb_email') || auth.phone || '--';
-  if ($('#authUserRole')) $('#authUserRole').textContent = auth.role || 'CUSTOMER';
-
-  const userLabel = $('#currentUserLabel');
-  if (userLabel && auth.fullName) userLabel.textContent = auth.fullName;
-
-  if ($('#currentUserRoleTag')) {
-    const roleLabels = {
-      'CUSTOMER': 'Khách hàng',
-      'STAFF': 'Nhân viên',
-      'OWNER': 'Chủ cơ sở',
-      'ADMIN': 'Quản trị viên'
-    };
-    $('#currentUserRoleTag').textContent = roleLabels[auth.role] || auth.role;
-  }
-
-  if ($('#userAvatarChar') && auth.fullName) {
-    $('#userAvatarChar').textContent = auth.fullName.charAt(0).toUpperCase();
-  }
-}
-
-// Khôi phục trạng thái khi người dùng tải lại trang
-window.addEventListener('DOMContentLoaded', () => {
-  const savedUserId = localStorage.getItem('sb_user_id');
-  if (savedUserId) {
-    updateAuthUi({
-      userId: savedUserId,
-      fullName: localStorage.getItem('sb_name') || 'Nguyễn Văn An',
-      role: 'CUSTOMER'
-    });
-  } else {
-    // Khách mẫu mặc định
-    updateAuthUi({
-      userId: '01JU0001',
-      fullName: 'Nguyễn Văn An',
-      role: 'CUSTOMER'
-    });
-  }
-  renderNav();
-});
+// Authentication/profile live in member-b-api.js and member-b-profile.js.
+window.addEventListener('DOMContentLoaded', renderNav);

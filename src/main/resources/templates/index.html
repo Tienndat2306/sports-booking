@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.453.0"></script>
+  <link rel="stylesheet" th:href="@{/css/member-b.css}">
   <script>
     tailwind.config = {
       theme: {
@@ -105,11 +106,11 @@
       <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between">
         <div class="flex items-center gap-2 overflow-hidden">
           <div class="h-8 w-8 rounded-lg bg-emerald-100 text-emerald-700 font-bold text-xs grid place-items-center shrink-0">
-            <span id="userAvatarChar">A</span>
+            <span id="userAvatarChar">?</span>
           </div>
           <div class="truncate">
-            <div id="currentUserLabel" class="text-xs font-bold text-slate-800 truncate">Nguyễn Văn An</div>
-            <div id="currentUserRoleTag" class="text-[10px] font-medium text-emerald-600">Khách hàng</div>
+            <div id="currentUserLabel" class="text-xs font-bold text-slate-800 truncate">Chưa đăng nhập</div>
+            <div id="currentUserRoleTag" class="text-[10px] font-medium text-emerald-600">Khách</div>
           </div>
         </div>
         <a href="/login" class="text-[11px] font-semibold text-emerald-700 hover:underline shrink-0 ml-1.5">Đổi</a>
@@ -140,7 +141,7 @@
         </div>
 
         <!-- Bộ lọc nhanh trên Header -->
-        <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div data-profile-overview class="flex flex-wrap items-center gap-2 text-xs">
           <!-- Cơ sở -->
           <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
             <span class="text-slate-400">Cơ sở:</span>
@@ -182,7 +183,7 @@
       <!-- =========================================================================
            HÀNG 4 THẺ TIỆN ÍCH DÀNH CHO NGƯỜI CHƠI THỂ THAO
            ========================================================================= -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+      <div data-profile-overview class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
         
         <!-- Thẻ 1: Sân khả dụng -->
         <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
@@ -248,7 +249,7 @@
 
       <!-- 6. Hồ sơ cá nhân & Đăng nhập Google -->
       <section id="auth" class="scr">
-        <div class="grid gap-5 md:grid-cols-2">
+        <div class="space-y-4 max-w-5xl min-w-0">
           <div th:replace="~{auth/login-register :: loginRegisterCard}"></div>
           <div th:replace="~{auth/profile :: profileCard}"></div>
         </div>
@@ -263,6 +264,7 @@
   <script th:inline="javascript">
     window.INITIAL_TAB = /*[[${initialTab}]]*/ 'home';
   </script>
+  <script th:src="@{/js/member-b-api.js}"></script>
   <script th:src="@{/js/core.js}"></script>
   <script th:src="@{/js/module1-search-admin.js}"></script>
   <script th:src="@{/js/module2-booking-schedule.js}"></script>
@@ -279,5 +281,6 @@
     renderNav();
     lucide.createIcons();
   </script>
+<script th:src="@{/js/member-b-profile.js}"></script>
 </body>
 </html>

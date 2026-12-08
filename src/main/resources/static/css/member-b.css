@@ -1,0 +1,187 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+body[data-view="admin"],
+body[data-view="auth"],
+#b-workspace,
+#b-profile-card,
+#b-account-bar {
+  font-family:'Inter',system-ui,-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+
+.b-panel { display:grid; gap:1rem; min-width:0; }
+.b-panel > * { min-width:0; }
+
+.b-session-bar {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.625rem;
+  padding:.5rem .75rem;
+  border-radius:.75rem;
+  border:1px solid #e2e8f0;
+  background:#f8fafc;
+  color:#334155;
+  font-size:.8125rem;
+}
+.b-session-bar.error {
+  border-color:#fecdd3;
+  background:#fff1f2;
+  color:#9f1239;
+}
+.b-session-bar:empty { display:none; }
+.b-session-user { display:inline-flex; align-items:center; gap:.5rem; min-width:0; }
+.b-session-name { font-weight:700; color:#0f172a; }
+.b-session-role {
+  display:inline-flex;
+  align-items:center;
+  border-radius:9999px;
+  border:1px solid #a7f3d0;
+  background:#ecfdf5;
+  color:#047857;
+  padding:.125rem .6rem;
+  font-size:.7rem;
+  font-weight:600;
+  white-space:nowrap;
+}
+.b-session-cta {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.375rem;
+  border-radius:.625rem;
+  background:#059669;
+  color:#ffffff;
+  padding:.375rem .75rem;
+  font-size:.75rem;
+  font-weight:600;
+  text-decoration:none;
+  transition:background-color .15s ease;
+}
+.b-session-cta:hover { background:#047857; }
+.b-session-logout {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.375rem;
+  border-radius:.625rem;
+  border:1px solid #e2e8f0;
+  background:#ffffff;
+  color:#be123c;
+  padding:.35rem .7rem;
+  font-size:.75rem;
+  font-weight:600;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.b-session-logout:hover { border-color:#fda4af; background:#fff1f2; }
+
+.b-tabs { display:flex; flex-wrap:wrap; gap:.5rem; }
+.b-tabs button {
+  display:inline-flex;
+  align-items:center;
+  gap:.45rem;
+  border:1px solid #e2e8f0;
+  border-radius:.75rem;
+  padding:.5rem .875rem;
+  background:#ffffff;
+  color:#475569;
+  cursor:pointer;
+  font:inherit;
+  font-size:.8125rem;
+  font-weight:600;
+  transition:all .15s ease;
+}
+.b-tabs button:hover {
+  border-color:#059669;
+  background:#ecfdf5;
+  color:#047857;
+}
+.b-tabs button[aria-selected="true"] {
+  background:#059669;
+  color:#ffffff;
+  border-color:#059669;
+  box-shadow:0 1px 2px rgba(5,150,105,.25);
+}
+.b-tabs button[aria-selected="true"]:hover {
+  background:#047857;
+  border-color:#047857;
+  color:#ffffff;
+}
+.b-tabs button:focus-visible,
+.b-button:focus-visible {
+  outline:2px solid #059669;
+  outline-offset:2px;
+}
+
+.b-button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.45rem;
+  border:1px solid #e2e8f0;
+  border-radius:.75rem;
+  padding:.5rem .9rem;
+  background:#ffffff;
+  color:#334155;
+  cursor:pointer;
+  font:inherit;
+  font-size:.875rem;
+  font-weight:600;
+  transition:all .15s ease;
+}
+.b-button:hover { border-color:#059669; color:#047857; background:#ecfdf5; }
+.b-button.primary { background:#059669; color:#ffffff; border-color:#059669; }
+.b-button.primary:hover { background:#047857; border-color:#047857; color:#ffffff; }
+.b-button:disabled { opacity:.45; cursor:wait; }
+
+.b-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(185px,1fr)); gap:.8rem; }
+.b-field { display:flex; flex-direction:column; gap:.3rem; font-size:.85rem; color:#334155; }
+.b-field input,.b-field select,.b-field textarea { width:100%; min-height:2.6rem; border:1px solid #cbd5e1; border-radius:.625rem; padding:.5rem .75rem; color:#0f172a; background:white; box-sizing:border-box; }
+.b-field input:focus,.b-field select:focus,.b-field textarea:focus { outline:none; border-color:#059669; }
+.b-field input:read-only { background:#f1f5f9; }
+.b-field input[type=checkbox] { min-height:1rem; width:1rem; }
+.b-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin-top:1rem; }
+.b-status { padding:.75rem 1rem; border-radius:.75rem; border:1px solid #a7f3d0; background:#ecfdf5; color:#065f46; font-size:.8125rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+.b-status.error { border-color:#fecdd3; background:#fff1f2; color:#9f1239; }
+.b-status:empty { display:none; }
+.b-table-wrap { overflow:auto; }
+.b-table { width:100%; border-collapse:collapse; text-align:left; }
+.b-table th,.b-table td { padding:.65rem; border-bottom:1px solid #e2e8f0; vertical-align:top; overflow-wrap:anywhere; max-width:24rem; font-size:.85rem; }
+.b-editor { border:1px solid #a7f3d0; border-radius:.75rem; padding:1rem; background:#f8fafc; }
+.b-editor h3 { font-weight:700; margin-bottom:1rem; }
+.b-meta { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; }
+.b-note { font-size:.85rem; color:#64748b; }
+.b-panel [hidden],.b-editor [hidden],#auth [hidden] { display:none !important; }
+
+/* Tránh lặp viền kẻ ngang giữa thead và dòng đầu tiên của các bảng trong workspace B */
+#b-workspace tbody tr:first-child td { border-top:0; }
+
+/* Vòng focus đồng nhất, rõ nét cho ô nhập liệu và hộp thoại phần B */
+#b-workspace input:not([type="checkbox"]):not([type="radio"]):focus,
+#b-workspace select:focus,
+#b-workspace textarea:focus,
+#b-profile-card input:not([type="checkbox"]):not([type="radio"]):focus,
+#b-profile-card select:focus,
+#b-profile-card textarea:focus {
+  box-shadow:0 0 0 3px rgba(5,150,105,.14);
+}
+#b-workspace [role="dialog"],
+#b-profile-card [role="dialog"] {
+  backdrop-filter:blur(2px);
+}
+#b-workspace .overflow-x-auto {
+  scrollbar-width:thin;
+  scrollbar-color:#cbd5e1 transparent;
+}
+
+/* Ẩn tiêu đề và KPI tổng quan khi đang ở khu vực quản trị B hoặc hồ sơ cá nhân để tránh lặp tiêu đề */
+body[data-view="admin"] [data-overview-only] { display:none; }
+body[data-view="admin"] .app-main > header { display:none; }
+body[data-view="admin"] .app-main > main { padding-top:1.5rem; }
+
+body[data-view="auth"] [data-profile-overview] { display:none; }
+body[data-view="auth"] .app-main > header { display:none; }
+body[data-view="auth"] .app-main > main { padding-top:1.5rem; }
