@@ -150,6 +150,51 @@ function changeScheduleFacility(facId) {
   renderScheduleSportTabs();
   connectScheduleSse(facId);
   loadFacilitySchedules();
+  loadScheduleReviews();
+}
+
+async function loadScheduleReviews() {
+  const list = $('#scheduleReviewList');
+  const summary = $('#scheduleReviewSummary');
+  if (!list || !summary) return;
+  list.innerHTML = '<p class="text-sm text-slate-500">Đang tải đánh giá…</p>';
+  const courts = allCourts.filter(court => court.fac === schedFac);
+  try {
+    const responses = await Promise.all(courts.map(async court => {
+      const response = await fetch(`/api/v1/courts/${encodeURIComponent(court.id)}/reviews`);
+      const body = await response.json();
+      if (!response.ok || !body.success || !Array.isArray(body.data)) return [];
+      return body.data.map(review => ({ ...review, courtId: review.courtId || court.id }));
+    }));
+    const reviews = responses.flat().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const average = reviews.length
+      ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviews.length
+      : 0;
+    summary.textContent = `★ ${average.toFixed(1)} / 5.0 · ${reviews.length} đánh giá`;
+    if (!reviews.length) {
+      list.innerHTML = '<p class="text-sm text-slate-500">Chưa có đánh giá nào cho các sân tại cơ sở này.</p>';
+      return;
+    }
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+    list.innerHTML = reviews.map(review => {
+      const rating = Math.max(0, Math.min(5, Number(review.rating) || 0));
+      const date = review.createdAt ? new Date(review.createdAt).toLocaleDateString('vi-VN') : '';
+      return `<article class="rounded-xl border border-slate-100 bg-slate-50 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <b>${escapeHtml(review.userId || 'Người chơi')} · <span class="text-emerald-700">${escapeHtml(review.courtId)}</span></b>
+          <span class="text-amber-500 font-bold">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>
+        </div>
+        <p class="mt-1 whitespace-pre-wrap text-xs text-slate-600">${escapeHtml(review.comment || 'Không có nhận xét.')}</p>
+        <div class="mt-1 text-right text-xs text-slate-400">${escapeHtml(date)}</div>
+      </article>`;
+    }).join('');
+  } catch (err) {
+    summary.textContent = 'Không tải được đánh giá';
+    list.innerHTML = '<p class="text-sm text-rose-600">Không thể kết nối để tải đánh giá sân. Hãy thử tải lại trang.</p>';
+    console.warn('Không thể tải đánh giá cơ sở:', err.message);
+  }
 }
 
 function renderScheduleSportTabs() {
@@ -826,6 +871,7 @@ window.addEventListener('DOMContentLoaded', () => {
     connectScheduleSse(schedFac);
     connectUserNotificationSse();
     loadFacilitySchedules();
+    loadScheduleReviews();
   }
   if ($('#myBookingList')) {
     loadMyBookings();
