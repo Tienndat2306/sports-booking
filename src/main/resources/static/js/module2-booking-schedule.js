@@ -629,7 +629,7 @@ async function loadMyBookings(filter = 'ALL') {
     const res = await fetch('/api/v1/bookings/me', { headers: getBookingHeaders() });
     if (res.ok) {
       const body = await res.json();
-      if (body.success && Array.isArray(body.data) && body.data.length > 0) {
+      if (body.success && Array.isArray(body.data)) {
         myBookingsData = body.data.map(b => ({
           id: b.id,
           code: b.code,
@@ -639,7 +639,24 @@ async function loadMyBookings(filter = 'ALL') {
           slots: Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '',
           total: (b.totalVnd || 0).toLocaleString('vi-VN') + 'đ',
           paid: `Đã thanh toán: ${(b.paidVnd || 0).toLocaleString('vi-VN')}đ (Còn thiếu: ${(b.remainingVnd || 0).toLocaleString('vi-VN')}đ)`,
-          status: b.status
+          status: b.status,
+          review: null
+        }));
+        const completed = myBookingsData.filter(b => b.status === 'COMPLETED' && b.courtId);
+        const courtIds = [...new Set(completed.map(b => b.courtId))];
+        await Promise.all(courtIds.map(async courtId => {
+          try {
+            const response = await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
+            const result = await response.json();
+            if (response.ok && result.success && Array.isArray(result.data)) {
+              result.data.forEach(review => {
+                const booking = completed.find(item => item.id === review.bookingId);
+                if (booking) booking.review = review;
+              });
+            }
+          } catch (err) {
+            console.warn(`Không thể tải đánh giá sân ${courtId}:`, err.message);
+          }
         }));
       }
     }
@@ -731,12 +748,30 @@ function renderMyBookings(filter = 'ALL') {
           <button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="cancelMyBooking('${b.id}')">Hủy đơn</button>
         ` : ''}
         ${b.status === 'COMPLETED' ? `
-          <button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.id}','${b.code}','${b.courtId}')">★ Đánh giá sân</button>
-          <span id="reviewResult-${b.id}" class="self-center text-xs font-semibold text-amber-700"></span>
+          ${b.review
+            ? `<button class="btn2 !py-1.5 text-xs" onclick="showSavedReview('${b.id}')">★ Xem đánh giá (${b.review.rating}/5)</button>`
+            : `<button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.id}','${b.code}','${b.courtId}')">★ Đánh giá sân</button>`}
         ` : ''}
       </div>
     </div>
   `).join('');
+}
+
+function showSavedReview(bookingId) {
+  const booking = myBookingsData.find(item => item.id === bookingId);
+  if (!booking?.review) return;
+  const review = booking.review;
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+  $('#eventModalTitle').textContent = `Đánh giá sân – Đơn ${booking.code}`;
+  $('#eventModalBody').innerHTML = `
+    <div class="rounded-xl bg-slate-50 p-4 space-y-2">
+      <div class="font-bold text-amber-500">${'★'.repeat(Math.max(0, Math.min(5, Number(review.rating) || 0)))}${'☆'.repeat(5 - Math.max(0, Math.min(5, Number(review.rating) || 0)))} <span class="text-slate-700">${escapeHtml(review.rating)}/5</span></div>
+      <p class="text-sm text-slate-700 whitespace-pre-wrap">${escapeHtml(review.comment || 'Không có nhận xét.')}</p>
+      <div class="text-xs text-slate-500">${escapeHtml(review.createdAt ? new Date(review.createdAt).toLocaleString('vi-VN') : '')}</div>
+    </div>`;
+  openModal('eventModal');
 }
 
 function filterMyBookings(st, el) {
@@ -765,6 +800,8 @@ async function showReviewPrompt(bookingId, code, courtId) {
     const res = await fetch('/api/v1/reviews', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' }, body: JSON.stringify({ bookingId, rating, comment }) });
     const body = await res.json();
     if (res.ok && body.success) {
+      const booking = myBookingsData.find(item => item.id === bookingId);
+      if (booking) booking.review = body.data;
       alert('Cảm ơn bạn đã gửi đánh giá!');
       const reviewsResponse=await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
       const reviewsBody=await reviewsResponse.json();
@@ -775,6 +812,7 @@ async function showReviewPrompt(bookingId, code, courtId) {
         if(result) result.textContent=`Điểm sân: ★ ${average.toFixed(1)} (${reviews.length} đánh giá)`;
       }
       if ($('#fac')) renderFacilities();
+      renderMyBookings();
     }
     else alert(body.message || 'Không gửi được đánh giá');
   } catch (err) { alert('Lỗi kết nối gửi đánh giá: ' + err.message); }
