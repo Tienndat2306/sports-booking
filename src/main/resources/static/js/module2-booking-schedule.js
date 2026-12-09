@@ -181,9 +181,12 @@ async function loadScheduleReviews() {
     list.innerHTML = reviews.map(review => {
       const rating = Math.max(0, Math.min(5, Number(review.rating) || 0));
       const date = review.createdAt ? new Date(review.createdAt).toLocaleDateString('vi-VN') : '';
+      const reviewer = review.userId && review.userId === localStorage.getItem('sb_user_id')
+        ? 'Bạn'
+        : (review.userId || 'Người chơi');
       return `<article class="rounded-xl border border-slate-100 bg-slate-50 p-3">
         <div class="flex items-center justify-between gap-2">
-          <b>${escapeHtml(review.userId || 'Người chơi')} · <span class="text-emerald-700">${escapeHtml(review.courtId)}</span></b>
+          <b>${escapeHtml(reviewer)} · <span class="text-emerald-700">${escapeHtml(review.courtId)}</span></b>
           <span class="text-amber-500 font-bold">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>
         </div>
         <p class="mt-1 whitespace-pre-wrap text-xs text-slate-600">${escapeHtml(review.comment || 'Không có nhận xét.')}</p>
