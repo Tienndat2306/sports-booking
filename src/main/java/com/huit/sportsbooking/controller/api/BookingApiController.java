@@ -169,6 +169,14 @@ public class BookingApiController {
         return ApiResponse.ok("Check-in khách hàng thành công", response);
     }
 
+    /** Hoàn tất đơn đã check-in sau khi khung giờ chơi kết thúc. */
+    @PostMapping("/staff/bookings/{id}/complete")
+    public ApiResponse<BookingResponse> completeBooking(@PathVariable("id") String bookingId) {
+        BookingResponse response = bookingService.completeBooking(bookingId,
+                UserContext.getCurrentUserId(), UserContext.getCurrentRole());
+        return ApiResponse.ok("Đã hoàn tất đơn đặt sân", response);
+    }
+
     /**
      * UC14 / Worker POS: Nhân viên đánh dấu khách vắng mặt (No-Show) tại quầy POS (dùng MongoDB Transaction).
      * POST /api/v1/staff/bookings/{id}/no-show

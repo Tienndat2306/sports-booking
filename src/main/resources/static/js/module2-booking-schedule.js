@@ -293,6 +293,10 @@ function connectScheduleSse(facilityId) {
     scheduleEventSource.addEventListener('schedule-update', ev => {
       try {
         const msg = JSON.parse(ev.data);
+        if (['MAINTENANCE_LOCKED', 'MAINTENANCE_CANCELED', 'MAINTENANCE_COMPLETED'].includes(msg.type)) {
+          loadFacilitySchedules();
+          return;
+        }
         if (msg.bookingDate && msg.bookingDate !== schedDay) return;
         if (!msg.courtId || !Array.isArray(msg.slotStarts)) return;
 
@@ -336,6 +340,12 @@ function connectUserNotificationSse() {
         console.warn('Lỗi parse sự kiện SSE waitlist:', e);
       }
     });
+    ['maintenance-affected', 'match-joined'].forEach(eventName => userEventSource.addEventListener(eventName, ev => {
+      try {
+        const msg = JSON.parse(ev.data);
+        alert(`🔔 ${msg.title || (eventName === 'match-joined' ? 'Có người vừa tham gia kèo của bạn.' : 'Đơn đặt của bạn bị ảnh hưởng bởi lịch bảo trì.')}`);
+      } catch (e) { console.warn(`Lỗi parse sự kiện SSE ${eventName}:`, e); }
+    }));
   } catch (err) {
     console.warn('Không thể kết nối SSE thông báo người dùng:', err.message);
   }
@@ -611,7 +621,7 @@ async function cancelHoldAndBack() {
 }
 
 let myBookingsData = [
-  { id: '01JB0001', code: 'BK-20261120-0001', court: 'FAC01-FB-01 · Sân bóng đá 1', date: '2026-11-20', slots: '18:00, 19:00', total: '700.000đ', paid: '210.000đ', status: 'CONFIRMED' }
+  { id: '01JB0001', code: 'BK-20261120-0001', courtId: 'FAC01-FB-01', court: 'FAC01-FB-01 · Sân bóng đá 1', date: '2026-11-20', slots: '18:00, 19:00', total: '700.000đ', paid: '210.000đ', status: 'CONFIRMED' }
 ];
 
 async function loadMyBookings(filter = 'ALL') {
@@ -623,6 +633,7 @@ async function loadMyBookings(filter = 'ALL') {
         myBookingsData = body.data.map(b => ({
           id: b.id,
           code: b.code,
+          courtId: b.courtId,
           court: `${b.courtId} (${b.sportCode || ''})`,
           date: b.bookingDate,
           slots: Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '',
@@ -720,7 +731,8 @@ function renderMyBookings(filter = 'ALL') {
           <button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="cancelMyBooking('${b.id}')">Hủy đơn</button>
         ` : ''}
         ${b.status === 'COMPLETED' ? `
-          <button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.code}')">★ Đánh giá sân</button>
+          <button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.id}','${b.code}','${b.courtId}')">★ Đánh giá sân</button>
+          <span id="reviewResult-${b.id}" class="self-center text-xs font-semibold text-amber-700"></span>
         ` : ''}
       </div>
     </div>
@@ -736,17 +748,36 @@ function showBookingTimeline(code) {
   $('#eventModalTitle').textContent = `Chi tiết lịch sử – Đơn ${code}`;
   $('#eventModalBody').innerHTML = `
     <div class="rounded-xl bg-slate-50 p-3 space-y-2 text-xs">
-      <div class="font-bold text-slate-700">Tiến trình xử lý đơn đặt (Cassandra booking_events_by_booking):</div>
-      <div>• Tạo yêu cầu giữ chỗ 5 phút thành công (Redis hold_slots.lua)</div>
-      <div>• Xác nhận thanh toán cọc & chốt khung giờ (Cassandra LWT IF NOT EXISTS)</div>
+      <div class="font-bold text-slate-700">Các thao tác đã thực hiện:</div>
+      <div>• Đã giữ chỗ thành công trong 5 phút</div>
+      <div>• Đã xác nhận thanh toán cọc và đặt sân</div>
     </div>
   `;
   openModal('eventModal');
 }
 
-function showReviewPrompt(code) {
-  const cmt = prompt(`Nhập nhận xét đánh giá (1-5 sao) cho đơn ${code}:`, `Mặt sân rất tốt, đèn chiếu sáng rõ!`);
-  if (cmt) alert('Cảm ơn bạn đã gửi đánh giá sân thành công!');
+async function showReviewPrompt(bookingId, code, courtId) {
+  const rating = Number(prompt(`Chấm điểm từ 1 đến 5 cho đơn ${code}:`, '5'));
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return;
+  const comment = prompt(`Nhập nhận xét cho đơn ${code}:`, 'Mặt sân rất tốt, đèn chiếu sáng rõ!');
+  if (comment === null) return;
+  try {
+    const res = await fetch('/api/v1/reviews', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' }, body: JSON.stringify({ bookingId, rating, comment }) });
+    const body = await res.json();
+    if (res.ok && body.success) {
+      alert('Cảm ơn bạn đã gửi đánh giá!');
+      const reviewsResponse=await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
+      const reviewsBody=await reviewsResponse.json();
+      if(reviewsResponse.ok && reviewsBody.success && Array.isArray(reviewsBody.data)) {
+        const reviews=reviewsBody.data;
+        const average=reviews.length?reviews.reduce((sum,item)=>sum+Number(item.rating||0),0)/reviews.length:rating;
+        const result=document.getElementById(`reviewResult-${bookingId}`);
+        if(result) result.textContent=`Điểm sân: ★ ${average.toFixed(1)} (${reviews.length} đánh giá)`;
+      }
+      if ($('#fac')) renderFacilities();
+    }
+    else alert(body.message || 'Không gửi được đánh giá');
+  } catch (err) { alert('Lỗi kết nối gửi đánh giá: ' + err.message); }
 }
 
 // Khởi động kết nối dữ liệu thật, khôi phục phiên giữ chỗ & SSE khi trang khách hàng sẵn sàng

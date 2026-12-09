@@ -59,6 +59,8 @@ public interface BookingService {
      */
     BookingResponse checkInBooking(String bookingId, CheckInRequest request, String staffId, String staffRole);
 
+    BookingResponse completeBooking(String bookingId, String staffId, String staffRole);
+
     List<BookingResponse> getMyBookings(String userId);
 
     BookingResponse getBookingDetail(String bookingId, String userId, String role);

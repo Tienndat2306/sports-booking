@@ -9,12 +9,12 @@
       <h1 class="mt-1 text-2xl font-bold">Thống kê Doanh thu & Hiệu suất sân</h1>
     </div>
     <div class="flex gap-2">
-      <select class="in !w-auto">
+      <select id="statsFacility" class="in !w-auto" onchange="loadAnalyticsFromApi()">
         <option value="ALL">Tất cả cơ sở (FAC01 & FAC02)</option>
         <option value="FAC01">FAC01 – Tân Phú</option>
         <option value="FAC02">FAC02 – Tân Bình</option>
       </select>
-      <input type="month" class="in !w-auto" value="2026-11">
+      <input id="statsMonth" type="month" class="in !w-auto" onchange="loadAnalyticsFromApi()">
     </div>
   </div>
 

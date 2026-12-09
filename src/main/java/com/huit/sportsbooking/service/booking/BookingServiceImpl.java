@@ -426,6 +426,29 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    public BookingResponse completeBooking(String bookingId, String staffId, String staffRole) {
+        if (!isPrivilegedRole(staffRole)) {
+            throw new AppException(ErrorCode.FORBIDDEN, "Chỉ nhân viên hoặc chủ sân mới có quyền hoàn tất đơn");
+        }
+        BookingDocument booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn đặt sân: " + bookingId));
+        if (!BookingStatus.CHECKED_IN.name().equals(booking.getStatus())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ có thể hoàn tất đơn đã check-in");
+        }
+        if (booking.getEndAt() == null || booking.getEndAt().isAfter(Instant.now())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ có thể hoàn tất đơn sau khi khung giờ chơi kết thúc");
+        }
+        booking.setStatus(BookingStatus.COMPLETED.name());
+        booking.setVersion(booking.getVersion() + 1);
+        booking.setUpdatedAt(Instant.now());
+        bookingRepo.save(booking);
+        updateHistoryStatusSafe(booking, BookingStatus.COMPLETED.name());
+        appendEventSafe(bookingId, "BOOKING_COMPLETED", staffId, BookingStatus.CHECKED_IN.name(),
+                BookingStatus.COMPLETED.name(), Map.of("completedBy", staffId));
+        return BookingResponse.from(booking);
+    }
+
+    @Override
     public PaymentResponse processPayment(PaymentRequest request, String actorId, String actorRole) {
         if (request == null) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu thông tin thanh toán");
@@ -661,7 +684,9 @@ public class BookingServiceImpl implements BookingService {
         Instant now = Instant.now();
         String previousStatus = booking.getStatus();
         long paidVnd = booking.getPricing() != null ? booking.getPricing().getPaidVnd() : 0L;
-        int refundPercent = BookingStatus.CONFIRMED.name().equals(previousStatus)
+        boolean maintenanceFullRefund = isPrivilegedRole(actorRole) && request != null
+                && "MAINTENANCE_FULL_REFUND".equals(request.getReason());
+        int refundPercent = maintenanceFullRefund ? 100 : BookingStatus.CONFIRMED.name().equals(previousStatus)
                 ? calculateRefundPercent(booking.getPolicySnapshot(), booking.getStartAt(), now)
                 : 0;
         long refundVnd = Math.round(paidVnd * (refundPercent / 100.0));
@@ -722,6 +747,7 @@ public class BookingServiceImpl implements BookingService {
         cancelPayload.put("slotStarts", String.join(",", slots));
         cancelPayload.put("slotCount", String.valueOf(slots.size()));
         cancelPayload.put("refundVnd", String.valueOf(refundVnd));
+        cancelPayload.put("countedBooking", String.valueOf(BookingStatus.CONFIRMED.name().equals(previousStatus)));
         streamPublisher.publishEvent("BookingCanceled", cancelPayload);
 
         if (BookingStatus.CONFIRMED.name().equals(previousStatus) && !slots.isEmpty()) {

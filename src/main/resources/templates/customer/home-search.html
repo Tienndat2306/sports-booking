@@ -12,25 +12,32 @@
   </div>
 
   <!-- Bộ lọc tìm kiếm (UC08) -->
-  <div class="card mt-4 grid gap-3 sm:grid-cols-5">
-    <select id="filterSport" class="in" onchange="renderFacilities()">
-      <option value="ALL">Tất cả môn (3 môn)</option>
-      <option value="FOOTBALL5">Bóng đá 5 người</option>
-      <option value="BADMINTON">Cầu lông</option>
-      <option value="VOLLEYBALL">Bóng chuyền</option>
-    </select>
-    <select id="filterDistrict" class="in" onchange="renderFacilities()">
-      <option value="ALL">Gần tôi nhất (Bán kính 5km)</option>
-      <option value="Tân Phú">Quận Tân Phú (Cơ sở 1)</option>
-      <option value="Tân Bình">Quận Tân Bình (Cơ sở 2)</option>
-    </select>
-    <input type="date" class="in" value="2026-11-20">
-    <select class="in">
+  <div class="card search-form mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <label class="search-field"><span>Môn thể thao</span>
+      <select id="filterSport" class="in search-control" onchange="renderFacilities()">
+        <option value="ALL">Tất cả môn (3 môn)</option>
+        <option value="FOOTBALL5">Bóng đá 5 người</option>
+        <option value="BADMINTON">Cầu lông</option>
+        <option value="VOLLEYBALL">Bóng chuyền</option>
+      </select>
+    </label>
+    <label class="search-field"><span>Khu vực</span>
+      <select id="filterDistrict" class="in search-control" onchange="renderFacilities()">
+        <option value="ALL">Tất cả khu vực</option>
+        <option value="Tân Phú">Quận Tân Phú (Cơ sở 1)</option>
+        <option value="Tân Bình">Quận Tân Bình (Cơ sở 2)</option>
+      </select>
+    </label>
+    <label class="search-field"><span>Bán kính (km)</span><input id="filterRadius" type="number" min="1" max="100" value="5" class="in search-control" onchange="renderFacilities()"></label>
+    <label class="search-field"><span>Giá tối đa/giờ</span><input id="filterMaxPrice" type="number" min="0" step="10000" placeholder="Không giới hạn" class="in search-control" onchange="renderFacilities()"></label>
+    <div class="search-field"><span>Vị trí</span><button type="button" class="btn2 search-control" onclick="useMyLocation()">Dùng vị trí của tôi</button></div>
+    <label class="search-field"><span>Ngày chơi</span><input type="date" class="in search-control" value="2026-11-20"></label>
+    <label class="search-field"><span>Khung giờ</span><select class="in search-control">
       <option>Mọi khung giờ (05:00 – 22:00)</option>
       <option>Giờ thường (05:00 – 17:00)</option>
       <option>Giờ cao điểm (17:00 – 22:00)</option>
-    </select>
-    <button class="btn" onclick="go('schedule')"><i data-lucide="search" class="h-4 w-4"></i>Xem lịch trống</button>
+    </select></label>
+    <div class="search-field"><span>Tìm sân</span><button class="btn search-control" onclick="go('schedule')"><i data-lucide="search" class="h-4 w-4"></i>Xem lịch trống</button></div>
   </div>
 
   <!-- Bảng xếp hạng Top Sân Đặt Nhiều Nhất Tháng -->

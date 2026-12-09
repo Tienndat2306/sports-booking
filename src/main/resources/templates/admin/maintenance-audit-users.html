@@ -7,18 +7,18 @@
   <div id="subtab-maintenance" class="admin-subtab hidden">
     <div class="grid gap-3 sm:grid-cols-6 text-sm">
       <label class="sm:col-span-2">Chọn sân bảo trì
-        <select class="in mt-1">
+        <select id="maintenanceCourt" class="in mt-1">
           <option value="FAC01-FB-01">FAC01-FB-01 · Sân bóng đá 1</option>
           <option value="FAC01-BM-02" selected>FAC01-BM-02 · Sân cầu lông 2</option>
           <option value="FAC01-VB-01">FAC01-VB-01 · Sân bóng chuyền 1</option>
           <option value="FAC02-FB-01">FAC02-FB-01 · Sân bóng đá 2A</option>
         </select>
       </label>
-      <label>Ngày bảo trì<input type="date" class="in mt-1" value="2026-11-22"></label>
-      <label>Từ giờ<input class="in mt-1" value="08:00"></label>
-      <label>Đến giờ<input class="in mt-1" value="10:00"></label>
+      <label>Ngày bảo trì<input id="maintenanceDay" type="date" class="in mt-1"></label>
+      <label>Từ giờ<input id="maintenanceFrom" class="in mt-1" value="08:00"></label>
+      <label>Đến giờ<input id="maintenanceTo" class="in mt-1" value="10:00"></label>
       <label>Lý do bảo trì
-        <select class="in mt-1">
+        <select id="maintenanceReason" class="in mt-1">
           <option value="LIGHT">Thay hệ thống đèn</option>
           <option value="CLEANING">Vệ sinh định kỳ</option>
           <option value="REPAIR">Bảo dưỡng mặt sân</option>
@@ -26,18 +26,9 @@
         </select>
       </label>
     </div>
-    <button class="btn mt-3" onclick="alert('Đã cập nhật lịch bảo trì cho sân đã chọn!')">Lưu lịch bảo trì sân</button>
-    <div class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
-      <div class="font-bold text-amber-900">Đơn đặt bị ảnh hưởng bởi lịch bảo trì:</div>
-      <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <span>Đơn <b>01JB0001</b> · Khách: Nguyễn Văn An · Sân FAC01-FB-01</span>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn2 !py-1.5 text-xs" onclick="alert('Đã chuyển khách sang sân FAC01-FB-02!')">1. Đổi sang sân cùng môn</button>
-          <button class="btn2 !py-1.5 text-xs" onclick="alert('Đã đổi khung giờ cho khách!')">2. Đổi giờ chơi</button>
-          <button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="alert('Đã hủy đơn và hoàn cọc 100% cho khách!')">3. Hủy & Hoàn cọc 100%</button>
-        </div>
-      </div>
-    </div>
+    <button class="btn mt-3" onclick="saveMaintenance()">Lưu lịch bảo trì sân</button>
+    <div id="maintenanceAffected" class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">Chưa có lịch bảo trì được chọn.</div>
+    <div class="mt-5"><h3 class="font-bold">Lịch bảo trì đang hoạt động</h3><div id="maintenanceList" class="mt-2 space-y-2 text-sm">Đang tải lịch…</div></div>
   </div>
 
   <!-- Tab 5: Khách hàng & Phân quyền -->

@@ -10,6 +10,14 @@ import com.huit.sportsbooking.model.mongo.FacilityDocument;
 import com.huit.sportsbooking.repository.mongo.CourtMongoRepository;
 import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.NearQuery;
+import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
+import org.springframework.data.geo.Metrics;
+import org.springframework.data.domain.Sort;
+import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
+import com.huit.sportsbooking.model.mongo.PriceRuleDocument;
 
 import java.util.List;
 import java.util.Map;
@@ -23,10 +31,33 @@ public class FacilityService {
 
     private final FacilityMongoRepository facilityRepo;
     private final CourtMongoRepository courtRepo;
+    private final MongoTemplate mongoTemplate;
+    private final PriceRuleMongoRepository priceRules;
 
-    public FacilityService(FacilityMongoRepository facilityRepo, CourtMongoRepository courtRepo) {
+    public FacilityService(FacilityMongoRepository facilityRepo, CourtMongoRepository courtRepo, MongoTemplate mongoTemplate, PriceRuleMongoRepository priceRules) {
         this.facilityRepo = facilityRepo;
         this.courtRepo = courtRepo;
+        this.mongoTemplate = mongoTemplate;
+        this.priceRules=priceRules;
+    }
+
+    public List<FacilityResponse> search(String sport, String district, Double lat, Double lng, Double radiusKm, Long maxPrice) {
+        if ((lat == null) != (lng == null)) throw new AppException(ErrorCode.INVALID_REQUEST, "Cần cung cấp đồng thời lat và lng");
+        List<FacilityDocument> found;
+        if (lat != null && lng != null) {
+            if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || radiusKm == null || radiusKm <= 0) {
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Tọa độ hoặc bán kính không hợp lệ");
+            }
+            NearQuery near = NearQuery.near(new GeoJsonPoint(lng, lat)).maxDistance(radiusKm).in(Metrics.KILOMETERS);
+            found = mongoTemplate.geoNear(near, FacilityDocument.class).getContent().stream().map(r -> r.getContent()).toList();
+        } else {
+            found = facilityRepo.findByStatus("ACTIVE");
+        }
+        return found.stream().filter(f -> "ACTIVE".equals(f.getStatus()))
+                .filter(f -> sport == null || sport.isBlank() || (f.getSports() != null && f.getSports().contains(sport)))
+                .filter(f -> district == null || district.isBlank() || (f.getAddress() != null && district.equalsIgnoreCase(f.getAddress().getDistrict())))
+                .filter(f -> maxPrice == null || priceRules.findAll().stream().anyMatch(p -> f.getId().equals(p.getFacilityId()) && (sport == null || sport.equals(p.getSportCode())) && p.getPriceVnd() <= maxPrice))
+                .map(this::toFacilityResponse).toList();
     }
 
     /**
@@ -91,7 +122,9 @@ public class FacilityService {
                 lat,
                 openHours,
                 doc.getSports() != null ? doc.getSports() : List.of(),
-                doc.getStatus()
+                doc.getStatus(),
+                doc.getRatingAvg(),
+                doc.getRatingCount()
         );
     }
 

@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
@@ -30,10 +31,20 @@ public class FacilityApiController {
      * GET /api/v1/facilities
      */
     @GetMapping
-    public ApiResponse<List<FacilityResponse>> getAllFacilities() {
-        List<FacilityResponse> result = facilityService.getAllActiveFacilities();
+    public ApiResponse<List<FacilityResponse>> getAllFacilities(
+            @RequestParam(required = false) String sport,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) Double lat,
+            @RequestParam(required = false) Double lng,
+            @RequestParam(required = false) Double radius,
+            @RequestParam(required = false) Long maxPrice) {
+        List<FacilityResponse> result = (sport != null || district != null || lat != null || lng != null)
+                ? facilityService.search(sport, district, lat, lng, radius, maxPrice)
+                : maxPrice != null ? facilityService.search(sport,district,lat,lng,radius,maxPrice)
+                : facilityService.getAllActiveFacilities();
         return ApiResponse.ok("Lấy danh sách cơ sở thành công", result);
     }
+
 
     /**
      * Lấy chi tiết một cơ sở kèm danh sách các sân.

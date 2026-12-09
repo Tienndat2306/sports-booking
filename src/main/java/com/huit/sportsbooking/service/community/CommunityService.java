@@ -1,11 +1,14 @@
 package com.huit.sportsbooking.service.community;
 
-/**
- * Service mạng xã hội & ghép kèo thể thao (Module 3 - UC16-UC19).
- * Thành viên phụ trách Module 3 sẽ tương tác với:
- * - Neo4j Repositories: PlayerNeo4jRepository, MatchNeo4jRepository...
- * - Quan hệ đồ thị: [:FRIEND], [:FOLLOWS], [:HOSTED_BY], [:PLAYED_AT]
- */
+import com.huit.sportsbooking.model.neo4j.MatchNode;
+import java.util.List;
+
 public interface CommunityService {
-    // Các phương thức: createMatch, joinMatch, findFriends, getRecommendations...
+    List<MatchNode> listMatches(String sport);
+    MatchNode createMatch(MatchNode match);
+    MatchNode joinMatch(String id);
+    List<com.huit.sportsbooking.dto.community.PlayerRecommendation> recommendPlayers(String sport);
+    void addFriend(String playerId);
+    void follow(String playerId);
+    List<com.huit.sportsbooking.model.neo4j.CourtNode> recommendCourts(String sport);
 }
