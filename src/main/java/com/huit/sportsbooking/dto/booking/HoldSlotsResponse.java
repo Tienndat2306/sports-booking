@@ -21,6 +21,9 @@ public class HoldSlotsResponse {
     private int depositPercent;
     private int holdSeconds;
     private Instant expiresAt;
+    private List<PriceLine> priceLines;
+
+    public record PriceLine(String slot, long priceVnd) {}
 
     public HoldSlotsResponse() {
     }
@@ -44,6 +47,9 @@ public class HoldSlotsResponse {
         this.holdSeconds = holdSeconds;
         this.expiresAt = expiresAt;
     }
+
+    public List<PriceLine> getPriceLines() { return priceLines; }
+    public void setPriceLines(List<PriceLine> priceLines) { this.priceLines = priceLines; }
 
     public String getHoldId() { return holdId; }
     public void setHoldId(String holdId) { this.holdId = holdId; }

@@ -346,7 +346,7 @@ public class BookingServiceImpl implements BookingService {
                 "expiresAt", expiresAt.toString()
         ));
 
-        return new HoldSlotsResponse(
+        HoldSlotsResponse response = new HoldSlotsResponse(
                 holdId,
                 bookingId,
                 bookingCode,
@@ -361,6 +361,9 @@ public class BookingServiceImpl implements BookingService {
                 holdSeconds,
                 expiresAt
         );
+        response.setPriceLines(pricing.getLines().stream()
+                .map(line -> new HoldSlotsResponse.PriceLine(line.getSlot(), line.getPriceVnd())).toList());
+        return response;
     }
 
     @Override

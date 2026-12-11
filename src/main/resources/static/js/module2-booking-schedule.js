@@ -71,27 +71,30 @@ function saveActiveHold(hold) {
   activeHold = hold;
   try {
     if (hold) {
-      sessionStorage.setItem(ACTIVE_HOLD_STORAGE_KEY, JSON.stringify(hold));
+      sessionStorage.setItem(ACTIVE_HOLD_STORAGE_KEY, JSON.stringify({ ...hold, checkoutPayMode, checkoutMethod }));
     } else {
       sessionStorage.removeItem(ACTIVE_HOLD_STORAGE_KEY);
     }
   } catch (e) { /* ignore storage errors */ }
   updateActiveHoldBanner();
+  renderCheckoutSummary();
+}
+
+function isUsableHold(hold) {
+  return Boolean(hold && hold.holdId && Array.isArray(hold.slotStarts) && hold.slotStarts.length
+    && Number.isSafeInteger(hold.totalVnd) && hold.totalVnd >= 0
+    && Number.isSafeInteger(hold.depositVnd) && hold.depositVnd >= 0 && hold.depositVnd <= hold.totalVnd
+    && new Date(hold.expiresAt).getTime() > Date.now());
 }
 
 function restoreActiveHold() {
-  try {
-    const raw = sessionStorage.getItem(ACTIVE_HOLD_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.expiresAt && new Date(parsed.expiresAt).getTime() > Date.now()) {
-      activeHold = parsed;
-      startCd();
-      updateActiveHoldBanner();
-    } else {
-      sessionStorage.removeItem(ACTIVE_HOLD_STORAGE_KEY);
-    }
-  } catch (e) { /* ignore */ }
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(ACTIVE_HOLD_STORAGE_KEY)); } catch (e) { /* invalid snapshot */ }
+  checkoutPayMode = saved?.checkoutPayMode === 'FULL' ? 'FULL' : 'DEPOSIT';
+  checkoutMethod = saved?.checkoutMethod === 'TRANSFER' ? 'TRANSFER' : 'EWALLET';
+  saveActiveHold(isUsableHold(saved) ? saved : null);
+  if (activeHold) startCd();
+  else if (location.hash === '#checkout') go('schedule');
 }
 
 function getRemainingHoldSeconds() {
@@ -578,9 +581,9 @@ async function holdAndCheckout() {
       return;
     }
 
-    saveActiveHold(body.data);
     checkoutPayMode = 'DEPOSIT';
     checkoutMethod = 'EWALLET';
+    saveActiveHold(body.data);
     sel.clear();
     renderCheckoutSummary();
     go('checkout');
@@ -592,19 +595,43 @@ async function holdAndCheckout() {
 
 function selectCheckoutPayMode(mode, el) {
   checkoutPayMode = mode;
-  if (el) selectChip(el);
+  saveActiveHold(activeHold);
 }
 
 function selectCheckoutMethod(method, el) {
   checkoutMethod = method;
-  if (el) selectChip(el);
+  saveActiveHold(activeHold);
 }
 
 function renderCheckoutSummary() {
-  if (!activeHold) return;
-  const totalVnd = activeHold.totalVnd || 0;
-  const depositVnd = activeHold.depositVnd || 0;
-  const pct = activeHold.depositPercent || 30;
+  const usable = isUsableHold(activeHold);
+  if ($('#coConfirmPay')) $('#coConfirmPay').disabled = !usable;
+  if ($('#coHoldStatus')) $('#coHoldStatus').hidden = usable;
+  if (!usable) {
+    ['coTotal', 'coDeposit', 'coPayNow', 'coRemaining'].forEach(id => {
+      if ($('#' + id)) $('#' + id).textContent = '—';
+    });
+    if ($('#coLines')) $('#coLines').textContent = '';
+    if ($('#coBookingCode')) $('#coBookingCode').textContent = 'Chưa giữ chỗ';
+    if ($('#coFacility')) $('#coFacility').textContent = 'Chưa có phiên giữ chỗ';
+    if ($('#coCourt')) $('#coCourt').textContent = '';
+    if ($('#coDateSlots')) $('#coDateSlots').textContent = '';
+    if ($('#coDepositLabel')) $('#coDepositLabel').textContent = 'Tiền cọc';
+    if ($('#coPayDepositChip')) $('#coPayDepositChip').textContent = 'Đặt cọc';
+    if ($('#coPayFullChip')) $('#coPayFullChip').textContent = 'Thanh toán đủ';
+    if ($('#cd')) $('#cd').textContent = '00:00';
+    return;
+  }
+  const totalVnd = activeHold.totalVnd;
+  const depositVnd = activeHold.depositVnd;
+  const pct = activeHold.depositPercent ?? 30;
+  const payNow = checkoutPayMode === 'FULL' ? totalVnd : depositVnd;
+  if ($('#coPayNow')) $('#coPayNow').textContent = payNow.toLocaleString('vi-VN') + 'đ';
+  if ($('#coRemaining')) $('#coRemaining').textContent = Math.max(0, totalVnd - payNow).toLocaleString('vi-VN') + 'đ';
+  [['coPayDepositChip', checkoutPayMode === 'DEPOSIT'], ['coPayFullChip', checkoutPayMode === 'FULL'],
+   ['coMethodEwallet', checkoutMethod === 'EWALLET'], ['coMethodTransfer', checkoutMethod === 'TRANSFER']].forEach(([id, on]) => {
+    if ($('#' + id)) $('#' + id).classList.toggle('on', on);
+  });
   const slots = Array.isArray(activeHold.slotStarts) ? activeHold.slotStarts : [];
 
   if ($('#coBookingCode')) $('#coBookingCode').textContent = activeHold.bookingCode || 'Đang giữ chỗ';
@@ -619,12 +646,10 @@ function renderCheckoutSummary() {
   if ($('#coDeposit')) $('#coDeposit').textContent = depositVnd.toLocaleString('vi-VN') + 'đ';
 
   if ($('#coLines')) {
-    const perSlotAvg = slots.length ? Math.round(totalVnd / slots.length) : 0;
     $('#coLines').innerHTML = slots.map(s => {
-      const idx = slotStartToIndex(s);
       const nextHour = String(parseInt(s.split(':')[0], 10) + 1).padStart(2, '0') + ':00';
-      const price = (slotPrices[activeHold.courtId] || {})[idx] || perSlotAvg;
-      return `<div class="flex justify-between"><span>Khung ${s} – ${nextHour}</span><span>${price.toLocaleString('vi-VN')}đ</span></div>`;
+      const price = activeHold.priceLines?.find(line => line.slot === s)?.priceVnd;
+      return `<div class="flex justify-between"><span>Khung ${s} – ${nextHour}</span><span>${Number.isSafeInteger(price) && price >= 0 ? price.toLocaleString('vi-VN') + 'đ' : '—'}</span></div>`;
     }).join('');
   }
 }
@@ -649,7 +674,7 @@ function startCd() {
     }
   };
   tick();
-  tm = setInterval(tick, 1000);
+  if (activeHold) tm = setInterval(tick, 1000);
 }
 
 /**
@@ -657,7 +682,8 @@ function startCd() {
  */
 async function confirmBookingSuccess() {
   clearInterval(tm);
-  if (!activeHold || !activeHold.holdId) {
+  if (!isUsableHold(activeHold)) {
+    saveActiveHold(null);
     alert('Không có phiên giữ chỗ đang hoạt động. Vui lòng chọn lại khung giờ!');
     go('schedule');
     return;
@@ -679,6 +705,8 @@ async function confirmBookingSuccess() {
     });
     const body = await res.json();
     if (!res.ok || !body.success) {
+      if (body.code === 'HOLD_EXPIRED') saveActiveHold(null);
+      else startCd();
       alert('Xác nhận đặt sân thất bại: ' + (body.message || `HTTP ${res.status}`));
       loadFacilitySchedules();
       go('schedule');
@@ -692,6 +720,7 @@ async function confirmBookingSuccess() {
     await loadMyBookings();
     go('bookings');
   } catch (err) {
+    startCd();
     alert('Lỗi kết nối API xác nhận đặt sân: ' + err.message);
   }
 }
