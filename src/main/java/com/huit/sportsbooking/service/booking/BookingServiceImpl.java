@@ -85,6 +85,7 @@ public class BookingServiceImpl implements BookingService {
     private static final LocalTime DEFAULT_CLOSE = LocalTime.of(22, 0);
     private static final int DEFAULT_SLOT_MINUTES = 60;
     private static final int DEFAULT_HOLD_MINUTES = 5;
+    private static final int MAX_ADVANCE_BOOKING_DAYS = 30;
     private static final int DEFAULT_DEPOSIT_PERCENT = 30;
     private static final int DEFAULT_GRACE_MINUTES = 15;
     private static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 60;
@@ -235,6 +236,7 @@ public class BookingServiceImpl implements BookingService {
 
         List<String> normalizedSlots = normalizeAndValidateSlots(request.getSlotStarts());
         LocalDate bookingDate = request.getBookingDate();
+        validateOnlineBookingTime(bookingDate, normalizedSlots, Instant.now());
         String dayStr = bookingDate.toString();
 
         // 1. Kiểm tra giới hạn tần suất giữ chỗ bằng Redis Lua (rate_limit.lua)
@@ -529,6 +531,8 @@ public class BookingServiceImpl implements BookingService {
             if (booking.getHoldExpiresAt() != null && now.isAfter(booking.getHoldExpiresAt())) {
                 throw new AppException(ErrorCode.HOLD_EXPIRED, "Phiên giữ chỗ đã hết hạn");
             }
+
+            validateOnlineBookingTime(LocalDate.parse(booking.getBookingDate()), booking.getSlotStarts(), now);
 
             boolean forceFullPrepay = false;
             if (!isPrivilegedRole(actorRole)) {
@@ -851,15 +855,16 @@ public class BookingServiceImpl implements BookingService {
                     "Chỉ có thể đổi lịch cho đơn ở trạng thái CONFIRMED");
         }
 
+        List<String> newSlots = normalizeAndValidateSlots(request.getNewSlotStarts());
+        LocalDate newDate = request.getNewBookingDate();
+        Instant now = Instant.now();
+        validateOnlineBookingTime(newDate, newSlots, now);
+
         String targetCourtId = (request.getNewCourtId() != null && !request.getNewCourtId().isBlank())
                 ? request.getNewCourtId().trim() : oldBooking.getCourtId();
         CourtDocument newCourt = requireActiveCourt(targetCourtId);
         FacilityHours hours = resolveFacilityHours(newCourt.getFacilityId());
-        List<String> newSlots = normalizeAndValidateSlots(request.getNewSlotStarts());
         validateSlotsWithinHours(newSlots, hours);
-
-        LocalDate newDate = request.getNewBookingDate();
-        Instant now = Instant.now();
 
         int depositPercent = oldBooking.getPolicySnapshot() != null
                 ? oldBooking.getPolicySnapshot().getDepositPercent() : DEFAULT_DEPOSIT_PERCENT;
@@ -948,8 +953,9 @@ public class BookingServiceImpl implements BookingService {
                     "Thiếu thông tin ngày (bookingDate) hoặc khung giờ (slotStart)");
         }
 
-        requireActiveCourt(courtId);
         List<String> normalized = normalizeAndValidateSlots(List.of(request.getSlotStart()));
+        validateOnlineBookingTime(request.getBookingDate(), normalized, Instant.now());
+        requireActiveCourt(courtId);
         String slotStr = normalized.get(0);
         String dayStr = request.getBookingDate().toString();
 
@@ -1459,6 +1465,22 @@ public class BookingServiceImpl implements BookingService {
             return Collections.emptyList();
         }
         return Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    // Giới hạn ngày đặt online theo giờ Việt Nam; không áp dụng cho POS tại quầy.
+    static void validateOnlineBookingTime(LocalDate day, List<String> slots, Instant now) {
+        LocalDate today = now.atZone(IdGenerator.VN_ZONE).toLocalDate();
+        if (day.isBefore(today) || day.isAfter(today.plusDays(MAX_ADVANCE_BOOKING_DAYS))) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Chỉ được đặt sân từ hôm nay đến tối đa 30 ngày tiếp theo");
+        }
+        for (String slot : slots) {
+            Instant start = day.atTime(LocalTime.parse(slot, HH_MM)).atZone(IdGenerator.VN_ZONE).toInstant();
+            if (!start.isAfter(now)) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Khung giờ đã bắt đầu hoặc đã qua, vui lòng chọn khung giờ khác");
+            }
+        }
     }
 
     private List<String> normalizeAndValidateSlots(List<String> rawSlots) {

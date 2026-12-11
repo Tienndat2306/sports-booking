@@ -25,9 +25,9 @@
       <div class="flex flex-wrap items-center gap-2">
         <span id="schedWeekLabel" class="text-xs font-semibold text-slate-500"></span>
         <div class="schedule-date-control flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 shadow-sm">
-          <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tuần trước" onclick="shiftScheduleWeek(-7)">‹ Tuần trước</button>
-          <input id="schedDatePicker" type="date" class="border-x border-slate-100 bg-transparent px-2 text-xs font-semibold text-slate-800 outline-none cursor-pointer" onchange="selectScheduleDay(this.value)">
-          <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tuần sau" onclick="shiftScheduleWeek(7)">Tuần sau ›</button>
+          <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" id="schedPrevWeek" title="Tuần trước" onclick="shiftScheduleWeek(-7)">‹ Tuần trước</button>
+          <input id="schedDatePicker" type="date" aria-label="Ngày đặt sân" class="border-x border-slate-100 bg-transparent px-2 text-xs font-semibold text-slate-800 outline-none cursor-pointer" onchange="selectScheduleDay(this.value)">
+          <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" id="schedNextWeek" title="Tuần sau" onclick="shiftScheduleWeek(7)">Tuần sau ›</button>
           <button type="button" class="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100" onclick="jumpToTodaySchedule()">Hôm nay</button>
         </div>
       </div>

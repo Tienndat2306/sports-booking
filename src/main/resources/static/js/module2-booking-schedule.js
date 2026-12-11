@@ -28,9 +28,30 @@ function getMondayOfWeek(dateObj) {
   return d;
 }
 
+// Ngày và giờ đặt sân luôn tính theo Việt Nam, kể cả khi trình duyệt ở múi giờ khác.
+const bookingDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+function getBookingDateBounds(now = new Date()) {
+  const parts = Object.fromEntries(bookingDateFormatter.formatToParts(now).map(p => [p.type, p.value]));
+  const min = `${parts.year}-${parts.month}-${parts.day}`;
+  const last = new Date(`${min}T00:00:00Z`);
+  last.setUTCDate(last.getUTCDate() + 30);
+  return { min, max: last.toISOString().slice(0, 10) };
+}
+function isScheduleDayAllowed(day, now = new Date()) {
+  const { min, max } = getBookingDateBounds(now);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= min && day <= max
+    && formatLocalIsoDate(parseIsoDateLocal(day)) === day;
+}
+function isBookableSlot(day, time, now = new Date()) {
+  return isScheduleDayAllowed(day, now) && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    && new Date(`${day}T${time}:00+07:00`).getTime() > now.getTime();
+}
+
 let schedFac = 'FAC01';
 let schedSport = 'ALL';
-let schedDay = formatLocalIsoDate(new Date());
+let schedDay = getBookingDateBounds().min;
 let schedWeekStart = getMondayOfWeek(parseIsoDateLocal(schedDay));
 
 const slotStates = {};
@@ -213,7 +234,14 @@ function renderScheduleSportTabs() {
 function renderDaysBar() {
   const daysEl = $('#days');
   const picker = $('#schedDatePicker');
-  if (picker) picker.value = schedDay;
+  const bounds = getBookingDateBounds();
+  if (picker) {
+    picker.min = bounds.min;
+    picker.max = bounds.max;
+    picker.value = schedDay;
+  }
+  if ($('#schedPrevWeek')) $('#schedPrevWeek').disabled = schedDay <= bounds.min;
+  if ($('#schedNextWeek')) $('#schedNextWeek').disabled = schedDay >= bounds.max;
 
   const monday = getMondayOfWeek(schedWeekStart);
   schedWeekStart = monday;
@@ -225,7 +253,7 @@ function renderDaysBar() {
   }
   if (!daysEl) return;
 
-  const todayIso = formatLocalIsoDate(new Date());
+  const todayIso = bounds.min;
   const dayLabels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
   const cards = [];
 
@@ -247,8 +275,8 @@ function renderDaysBar() {
       : isWeekend ? 'text-amber-700' : 'text-slate-400';
 
     cards.push(`
-      <button type="button" onclick="selectScheduleDay('${iso}')"
-        class="flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition cursor-pointer ${baseStyle}">
+      <button type="button" ${iso < bounds.min || iso > bounds.max ? 'disabled title="Ngoài thời hạn đặt sân 30 ngày"' : ''} onclick="selectScheduleDay('${iso}')"
+        class="flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${baseStyle}">
         <span class="text-[11px] font-semibold ${subTextStyle}">${dayLabels[i]}</span>
         <span class="mt-0.5 text-sm font-bold tabular-nums">${dateShort}</span>
         ${isToday ? `<span class="mt-0.5 rounded-full px-1.5 text-[10px] font-semibold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'}">Hôm nay</span>` : '<span class="mt-0.5 h-3.5"></span>'}
@@ -259,7 +287,11 @@ function renderDaysBar() {
 }
 
 function selectScheduleDay(isoDay) {
-  if (!isoDay) return;
+  if (!isScheduleDayAllowed(isoDay)) {
+    alert('Chỉ được đặt sân từ hôm nay đến tối đa 30 ngày tiếp theo.');
+    renderDaysBar();
+    return;
+  }
   schedDay = isoDay;
   schedWeekStart = getMondayOfWeek(parseIsoDateLocal(isoDay));
   sel.clear();
@@ -270,20 +302,13 @@ function selectScheduleDay(isoDay) {
 function shiftScheduleWeek(deltaDays) {
   const current = parseIsoDateLocal(schedDay);
   current.setDate(current.getDate() + deltaDays);
-  schedDay = formatLocalIsoDate(current);
-  schedWeekStart = getMondayOfWeek(current);
-  sel.clear();
-  renderDaysBar();
-  loadFacilitySchedules();
+  const bounds = getBookingDateBounds();
+  const target = formatLocalIsoDate(current);
+  selectScheduleDay(target < bounds.min ? bounds.min : target > bounds.max ? bounds.max : target);
 }
 
 function jumpToTodaySchedule() {
-  const today = new Date();
-  schedDay = formatLocalIsoDate(today);
-  schedWeekStart = getMondayOfWeek(today);
-  sel.clear();
-  renderDaysBar();
-  loadFacilitySchedules();
+  selectScheduleDay(getBookingDateBounds().min);
 }
 
 /**
@@ -402,6 +427,10 @@ function connectUserNotificationSse() {
 function grid() {
   const gridEl = $('#grid');
   if (!gridEl) return;
+  [...sel].forEach(key => {
+    const hour = String(5 + Number(key.split('|')[1])).padStart(2, '0') + ':00';
+    if (!isBookableSlot(schedDay, hour)) sel.delete(key);
+  });
   const courts = allCourts.filter(c => c.fac === schedFac && (schedSport === 'ALL' || c.sport === schedSport));
   let h = '<table class="w-full border-separate" style="border-spacing:4px"><thead><tr><th>Sân / Khung giờ</th>' +
     Array.from({ length: 17 }, (_, i) => `<th class="text-center text-xs font-semibold ${i >= 12 ? 'text-emerald-700' : ''}">${String(5 + i).padStart(2, '0')}:00</th>`).join('') +
@@ -416,7 +445,9 @@ function grid() {
       const cl = st || (sel.has(k) ? 'sel' : '');
       const realPriceVnd = (slotPrices[c.id] || {})[i];
       const priceK = realPriceVnd ? Math.round(realPriceVnd / 1000) : (i >= 12 ? c.peak : c.off);
-      if (st === 'booked' || st === 'held') {
+      if (!isBookableSlot(schedDay, hourStr)) {
+        h += `<td class="!border-0 !p-0"><button class="slot w-full bg-slate-100 text-slate-400 cursor-not-allowed" title="${hourStr} · Khung giờ đã qua hoặc ngoài hạn đặt sân" disabled>Hết hạn</button></td>`;
+      } else if (st === 'booked' || st === 'held') {
         h += `<td class="!border-0 !p-0"><button title="Click để đăng ký Danh sách chờ (Waitlist UC13)" class="slot w-full ${cl}" onclick="openWaitlist('${c.id}','${hourStr}','${st}')">${st === 'held' ? 'Giữ' : 'Đã đặt'}</button></td>`;
       } else if (st === 'mt') {
         h += `<td class="!border-0 !p-0"><button class="slot w-full mt" disabled>Bảo trì</button></td>`;
@@ -448,12 +479,19 @@ function grid() {
 }
 
 function tg(k, cid) {
+  const hour = String(5 + Number(k.split('|')[1])).padStart(2, '0') + ':00';
+  if (!isBookableSlot(schedDay, hour)) { grid(); return; }
   [...sel].forEach(existing => { if (!existing.startsWith(cid + '|')) sel.delete(existing); });
   sel.has(k) ? sel.delete(k) : sel.add(k);
   grid();
 }
 
 function openWaitlist(courtId, hourStr, st) {
+  if (!isBookableSlot(schedDay, hourStr)) {
+    alert('Khung giờ đã qua hoặc ngoài thời hạn đặt sân.');
+    grid();
+    return;
+  }
   // Nếu khung HELD này thuộc chính phiên giữ chỗ của người dùng hiện tại -> quay thẳng về trang thanh toán!
   const idx = slotStartToIndex(hourStr);
   const slotHoldId = (slotHoldIds[courtId] || {})[idx];
@@ -475,6 +513,11 @@ function openWaitlist(courtId, hourStr, st) {
 async function confirmWaitlist() {
   closeModal('waitlistModal');
   if (!pendingWaitlist.courtId || !pendingWaitlist.slotStart) return;
+  if (!isBookableSlot(schedDay, pendingWaitlist.slotStart)) {
+    alert('Khung giờ đã qua hoặc ngoài thời hạn đặt sân.');
+    grid();
+    return;
+  }
   try {
     const res = await fetch(`/api/v1/courts/${encodeURIComponent(pendingWaitlist.courtId)}/waitlist`, {
       method: 'POST',
@@ -512,6 +555,11 @@ async function holdAndCheckout() {
     slotStarts.push(String(5 + Number(idxStr)).padStart(2, '0') + ':00');
   });
   slotStarts.sort();
+  if (!slotStarts.every(slot => isBookableSlot(schedDay, slot))) {
+    alert('Khung giờ đã qua hoặc ngoài thời hạn đặt sân. Vui lòng chọn lại.');
+    grid();
+    return;
+  }
 
   try {
     const res = await fetch('/api/v1/holds', {
@@ -749,6 +797,10 @@ async function rescheduleMyBooking(bookingId, defaultDate) {
   if (!slotsInput || !slotsInput.trim()) return;
   const newSlotStarts = slotsInput.split(',').map(s => s.trim()).filter(Boolean);
   if (!newSlotStarts.length) return;
+  if (!newSlotStarts.every(slot => isBookableSlot(newDate.trim(), slot))) {
+    alert('Chọn khung giờ chưa bắt đầu, từ hôm nay đến tối đa 30 ngày tiếp theo.');
+    return;
+  }
 
   try {
     const res = await fetch(`/api/v1/bookings/${encodeURIComponent(bookingId)}/reschedule`, {
