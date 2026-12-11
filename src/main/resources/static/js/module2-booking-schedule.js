@@ -928,7 +928,7 @@ function renderMyBookings(filter = myBookingsFilter) {
     action('Xem chi tiết', () => showBookingTimeline(b.id));
     if (b.status === 'CONFIRMED') {
       action('Đổi lịch', () => rescheduleMyBooking(b.id, b.date));
-      action('Tạo kèo giao lưu', () => openModal('createMatchModal'));
+      action('Tạo kèo giao lưu', () => openNewMatch(b.id));
       action('Hủy đơn', () => cancelMyBooking(b.id), '!text-rose-600');
     }
     if (b.status === 'COMPLETED') {

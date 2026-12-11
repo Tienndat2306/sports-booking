@@ -23,15 +23,17 @@
 
   <!-- Modal 2: Đăng kèo giao lưu mới -->
   <div id="createMatchModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4">
-    <div class="card w-full max-w-lg space-y-3">
+    <div class="card w-full max-w-lg max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-3">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
         <b class="text-lg text-slate-800">Đăng kèo tuyển người chơi</b>
         <button onclick="closeModal('createMatchModal')" class="text-slate-400">✕</button>
       </div>
+      <p id="mContext" class="text-xs text-slate-500"></p>
+      <p id="mStatus" role="status" class="text-sm text-rose-600"></p>
       <div class="grid gap-3 sm:grid-cols-2 text-sm">
-        <label class="sm:col-span-2">Tiêu đề kèo giao lưu<input id="mTitle" class="in mt-1" value="Giao lưu bóng đá 5v5 tối thứ Bảy (Cần thêm 2 bạn)"></label>
+        <label class="sm:col-span-2">Tiêu đề kèo giao lưu<input id="mTitle" class="in mt-1" placeholder="Nhập tiêu đề kèo giao lưu"></label>
         <label>Môn thể thao
-          <select id="mSport" class="in mt-1">
+          <select id="mSport" class="in mt-1" onchange="updateMatchCourts()">
             <option value="FOOTBALL5">Bóng đá 5 người</option>
             <option value="BADMINTON">Cầu lông</option>
             <option value="VOLLEYBALL">Bóng chuyền</option>
@@ -43,12 +45,14 @@
             <option value="FAC01-BM-01">FAC01-BM-01 · Sân cầu lông 1</option>
           </select>
         </label>
-        <label>Số người cần tuyển<input id="mNeeded" type="number" class="in mt-1" value="2"></label>
+        <label>Ngày thi đấu<input id="mDate" type="date" class="in mt-1"></label>
+        <label>Giờ bắt đầu<input id="mTime" type="time" class="in mt-1"></label>
+        <label>Số người cần tuyển<input id="mNeeded" min="1" step="1" type="number" class="in mt-1" value="2"></label>
         <label>Trình độ yêu cầu (Cấp độ)<input id="mLevel" class="in mt-1" value="2 – 4"></label>
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button class="btn2" onclick="closeModal('createMatchModal')">Hủy</button>
-        <button class="btn" onclick="submitNewMatch()">Đăng kèo giao lưu</button>
+        <button id="mSubmit" class="btn disabled:opacity-50 disabled:cursor-not-allowed" onclick="submitNewMatch()">Đăng kèo giao lưu</button>
       </div>
     </div>
   </div>

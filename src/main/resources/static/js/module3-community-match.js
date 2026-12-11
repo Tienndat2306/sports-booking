@@ -40,16 +40,110 @@ function filterMatches(sp, el) {
   renderMatches(sp);
 }
 
-async function submitNewMatch() {
-  const date = $('#mDate')?.value || new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const time = $('#mTime')?.value || '18:00';
-  if (!$('#mTitle').value.trim() || !date || !time || Number($('#mNeeded')?.value || 0) < 1) return alert('Vui lòng nhập tiêu đề, ngày giờ và số người cần tuyển hợp lệ.');
-  const request = { title: $('#mTitle').value.trim(), sportCode: $('#mSport').value, court: { id: $('#mCourt').value }, startAt: `${date}T${time}:00+07:00`, needed: Number($('#mNeeded')?.value || 1), note: $('#mLevel')?.value || '' };
-  const res = await fetch('/api/v1/matches', { method: 'POST', headers: getCommunityHeaders(true), body: JSON.stringify(request) });
-  const body = await res.json();
-  if (!res.ok || !body.success) return alert(body.message || 'Không thể đăng kèo');
-  closeModal('createMatchModal'); renderMatches(currentMatchSport);
+let currentMatchBooking = null;
+let matchFormRequest = 0;
+let matchSubmitting = false;
+let matchFormReady = false;
+
+function updateMatchCourts() {
+  if (currentMatchBooking || typeof allCourts === 'undefined') return;
+  const select = $('#mCourt');
+  select.replaceChildren();
+  allCourts.filter(c => c.sport === $('#mSport').value).forEach(c => {
+    const option = document.createElement('option');
+    option.value = c.id;
+    option.textContent = `${c.id} · ${c.name}`;
+    select.append(option);
+  });
 }
+
+async function openNewMatch(bookingId = null) {
+  if (matchSubmitting) return;
+  if (!localStorage.getItem('sb_token')) { alert('Vui lòng đăng nhập để đăng kèo.'); return; }
+  const request = ++matchFormRequest;
+  currentMatchBooking = null;
+  matchFormReady = !bookingId;
+  $('#mTitle').value = '';
+  $('#mSport').value = 'FOOTBALL5';
+  $('#mDate').value = '';
+  $('#mTime').value = '';
+  $('#mNeeded').value = '2';
+  $('#mStatus').textContent = '';
+  $('#mContext').textContent = bookingId ? 'Đang tải thông tin đơn đặt sân…' : 'Chọn sân, ngày và giờ cho kèo giao lưu.';
+  ['mSport', 'mCourt', 'mDate', 'mTime'].forEach(id => { $('#' + id).disabled = Boolean(bookingId); });
+  $('#mSubmit').disabled = Boolean(bookingId);
+  updateMatchCourts();
+  openModal('createMatchModal');
+  if (!bookingId) return;
+  try {
+    const response = await fetch(`/api/v1/bookings/${encodeURIComponent(bookingId)}`, { headers: getCommunityHeaders(), cache: 'no-store' });
+    const body = await response.json();
+    if (request !== matchFormRequest) return;
+    if (!response.ok || !body.success || !body.data) throw new Error(body.message || 'Không tải được đơn đặt sân.');
+    const booking = body.data;
+    if (booking.userId !== localStorage.getItem('sb_user_id')) throw new Error('Chỉ chủ đơn đặt sân mới được tạo kèo.');
+    if (booking.status !== 'CONFIRMED' || !booking.startAt || new Date(booking.startAt).getTime() <= Date.now())
+      throw new Error('Chỉ tạo kèo từ đơn đã xác nhận và chưa bắt đầu.');
+    const vietnam = new Date(new Date(booking.startAt).getTime() + 7 * 3600000).toISOString();
+    const ensureOption = (select, value, label) => {
+      if (![...select.options].some(option => option.value === value)) {
+        const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option);
+      }
+      select.value = value;
+    };
+    ensureOption($('#mSport'), booking.sportCode, booking.sportCode);
+    ensureOption($('#mCourt'), booking.courtId, booking.courtId);
+    $('#mDate').value = vietnam.slice(0, 10);
+    $('#mTime').value = vietnam.slice(11, 16);
+    $('#mTitle').value = `Giao lưu ${$('#mSport').selectedOptions[0].textContent} · ${$('#mDate').value}`;
+    $('#mContext').textContent = `Từ đơn ${booking.code} · ${booking.courtId} · ${(booking.slotStarts || []).join(', ')}. Sân và giờ lấy theo đơn đã đặt.`;
+    currentMatchBooking = booking;
+    matchFormReady = true;
+    $('#mSubmit').disabled = false;
+  } catch (error) {
+    if (request !== matchFormRequest) return;
+    $('#mContext').textContent = '';
+    $('#mStatus').textContent = error.message || 'Không tải được đơn đặt sân.';
+  }
+}
+
+async function submitNewMatch() {
+  if (matchSubmitting || !matchFormReady) return;
+  const date = $('#mDate').value, time = $('#mTime').value;
+  const title = $('#mTitle').value.trim(), needed = Number($('#mNeeded').value);
+  const startAt = currentMatchBooking?.startAt || `${date}T${time}:00+07:00`;
+  if (!title || !date || !time || !$('#mCourt').value || !Number.isInteger(needed) || needed < 1
+      || !Number.isFinite(new Date(startAt).getTime()) || new Date(startAt).getTime() <= Date.now()) {
+    $('#mStatus').textContent = 'Vui lòng nhập tiêu đề, sân, ngày giờ chưa bắt đầu và số người cần tuyển nguyên dương.';
+    return;
+  }
+  const payload = { title, sportCode: $('#mSport').value, court: { id: $('#mCourt').value }, startAt,
+    needed, note: $('#mLevel')?.value || '' };
+  if (currentMatchBooking) payload.bookingId = currentMatchBooking.id;
+  matchSubmitting = true;
+  $('#mSubmit').disabled = true;
+  $('#mStatus').textContent = 'Đang đăng kèo…';
+  try {
+    const response = await fetch('/api/v1/matches', { method: 'POST', headers: getCommunityHeaders(true), body: JSON.stringify(payload) });
+    const body = await response.json();
+    if (!response.ok || !body.success) throw new Error(body.message || 'Không thể đăng kèo.');
+    $('#mStatus').textContent = '';
+    closeModal('createMatchModal');
+    renderMatches(currentMatchSport);
+  } catch (error) {
+    $('#mStatus').textContent = error.message || 'Lỗi kết nối, vui lòng kiểm tra lại trước khi thử lại.';
+  } finally {
+    matchSubmitting = false;
+    $('#mSubmit').disabled = !matchFormReady;
+  }
+}
+window.addEventListener('sb-session-expired', () => {
+  matchFormRequest++;
+  currentMatchBooking = null;
+  matchFormReady = false;
+  if ($('#mSubmit')) $('#mSubmit').disabled = true;
+  closeModal('createMatchModal');
+});
 
 function renderTeammates() {
   const el = $('#mates');

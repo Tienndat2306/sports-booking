@@ -15,6 +15,7 @@ public class MatchNode {
     @Id
     private String id;
     private String title;
+    private String bookingId;
     private String sportCode;
     private Instant startAt;
     private Instant deadline;
@@ -37,6 +38,8 @@ public class MatchNode {
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
+    public String getBookingId() { return bookingId; }
+    public void setBookingId(String bookingId) { this.bookingId = bookingId; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
     public String getSportCode() { return sportCode; }

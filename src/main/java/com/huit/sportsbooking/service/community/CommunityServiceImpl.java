@@ -36,8 +36,10 @@ public class CommunityServiceImpl implements CommunityService {
     private final UserMongoRepository userMongo;
     private final NotificationMongoRepository notifications;
     private final SseHub sse;
+    private final com.huit.sportsbooking.repository.mongo.BookingMongoRepository bookings;
 
-    public CommunityServiceImpl(MatchNeo4jRepository matches, PlayerNeo4jRepository players, CourtNeo4jRepository courts, SportNeo4jRepository sports, StringRedisTemplate redis, UserMongoRepository userMongo, NotificationMongoRepository notifications, SseHub sse) {
+    public CommunityServiceImpl(MatchNeo4jRepository matches, PlayerNeo4jRepository players, CourtNeo4jRepository courts, SportNeo4jRepository sports, StringRedisTemplate redis, UserMongoRepository userMongo, NotificationMongoRepository notifications, SseHub sse, com.huit.sportsbooking.repository.mongo.BookingMongoRepository bookings) {
+        this.bookings = bookings;
         this.matches = matches;
         this.players = players;
         this.courts=courts; this.sports=sports; this.redis=redis; this.userMongo=userMongo; this.notifications=notifications; this.sse=sse;
@@ -52,15 +54,42 @@ public class CommunityServiceImpl implements CommunityService {
     }
 
     @Override public MatchNode createMatch(MatchNode match) {
-        if (match.getSportCode() == null || match.getStartAt() == null || match.getNeeded() < 1 || match.getStartAt().isBefore(Instant.now()) || match.getTitle() == null || match.getTitle().isBlank())
-            throw new AppException(ErrorCode.INVALID_REQUEST, "Thông tin kèo không hợp lệ");
         String userId = UserContext.getCurrentUserId();
+        if (match == null) throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu thông tin kèo");
+        boolean fromBooking = match.getBookingId() != null && !match.getBookingId().isBlank();
+        if (fromBooking) {
+            var booking = bookings.findById(match.getBookingId()).orElseThrow(() ->
+                    new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn đặt sân"));
+            if (!userId.equals(booking.getUserId()))
+                throw new AppException(ErrorCode.FORBIDDEN, "Chỉ chủ đơn đặt sân mới được tạo kèo từ đơn này");
+            if (!"CONFIRMED".equals(booking.getStatus()) || booking.getStartAt() == null || !booking.getStartAt().isAfter(Instant.now()))
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ tạo kèo từ đơn đã xác nhận và chưa bắt đầu");
+            if (booking.getMatchId() != null && !booking.getMatchId().isBlank())
+                throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn đặt sân đã có kèo giao lưu");
+            // Không tin sân/môn/giờ gửi từ trình duyệt: lấy bản chốt trên đơn.
+            match.setSportCode(booking.getSportCode());
+            match.setStartAt(booking.getStartAt());
+            match.setCourt(new com.huit.sportsbooking.model.neo4j.CourtNode(booking.getCourtId(), null, booking.getSportCode()));
+        }
+        if (match.getSportCode() == null || match.getStartAt() == null || match.getNeeded() < 1
+                || !match.getStartAt().isAfter(Instant.now()) || match.getTitle() == null || match.getTitle().isBlank())
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Thông tin kèo không hợp lệ");
+        if (fromBooking && matches.existsById("MATCH-BOOKING-" + match.getBookingId()))
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn đặt sân đã có kèo giao lưu");
+        var court = match.getCourt() != null && match.getCourt().getId() != null
+                ? courts.findById(match.getCourt().getId()).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy sân")) : null;
         PlayerNode host = players.findById(userId).orElseGet(() -> players.save(new PlayerNode(userId, userId, Instant.now())));
-        match.setId(IdGenerator.nextId("MATCH"));
+        match.setId(fromBooking ? "MATCH-BOOKING-" + match.getBookingId() : IdGenerator.nextId("MATCH"));
         match.setStatus("OPEN");
         match.setHost(host);
-        match.setSport(sports.findById(match.getSportCode()).orElseGet(()->sports.save(new SportNode(match.getSportCode(),match.getSportCode()))));
-        if(match.getCourt()!=null && match.getCourt().getId()!=null) match.setCourt(courts.findById(match.getCourt().getId()).orElseThrow(()->new AppException(ErrorCode.RESOURCE_NOT_FOUND,"Không tìm thấy sân")));
+        match.setCourt(court);
+        match.setSport(sports.findById(match.getSportCode()).orElseGet(() -> sports.save(new SportNode(match.getSportCode(), match.getSportCode()))));
+        if (fromBooking) {
+            String created = matches.createForBooking(match.getId(), match.getBookingId(), userId, court.getId(),
+                    match.getSportCode(), match.getStartAt(), match.getTitle().trim(), match.getNeeded(), match.getNote(), UUID.randomUUID().toString());
+            if (created == null) throw new AppException(ErrorCode.INVALID_REQUEST, "Đơn đặt sân đã có kèo giao lưu");
+            return match;
+        }
         matches.save(match);
         return matches.addParticipant(match.getId(), userId);
     }
