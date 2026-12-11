@@ -146,14 +146,8 @@ docker exec -i sb-neo4j cypher-shell -u neo4j -p sbneo4j2026 "MATCH (p:Player) R
 
 ---
 
-## 7. Tài khoản Mẫu (Seed Data)
+## 7. Hướng dẫn Kiểm tra Dữ liệu trên 4 Hệ CSDL NoSQL (GUI & CLI)
 
-<<<<<<< HEAD
-- **Khách hàng (`CUSTOMER`):** `an@example.com` (`01JU0001` – mặc định khi test dev qua `UserContext`)
-- **Nhân viên trực sân (`STAFF`):** `staff@example.com` (`01JU0010`, SĐT `0901000010`)
-- **Chủ cơ sở thể thao (`OWNER`):** `owner@example.com` (`01JU0020`, SĐT `0901000020`)
-- **Quản trị viên (`ADMIN`):** `admin@example.com` (`01JU0099`, SĐT `0901000099`)
-=======
 Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn có thể kiểm tra dữ liệu bằng các ứng dụng giao diện (GUI) phổ biến hoặc chạy lệnh dòng lệnh (CLI) trực tiếp qua Docker:
 
 ### 7.1. MongoDB (Dữ liệu Document & Giao dịch Đặt sân)
@@ -161,16 +155,16 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
 * **Ứng dụng giao diện (MongoDB Compass):**
   1. Mở MongoDB Compass, dán chuỗi kết nối vào ô **New Connection**:
      ```text
-     mongodb://localhost:27017/?directConnection=true
+     mongodb://localhost:27018/?directConnection=true
      ```
-     *(Hoặc `mongodb://localhost:27018/?directConnection=true`)*
   2. Bấm **Connect** $\rightarrow$ chọn database **`sports_booking`**.
   3. Các Collection trọng tâm để kiểm tra:
      * `users`: Danh sách tài khoản người dùng, vai trò (`CUSTOMER`, `STAFF`, `OWNER`, `ADMIN`), trạng thái (`ACTIVE`/`LOCKED`). Tìm tài khoản Google vừa đăng nhập bằng filter: `{ email: "your_email@gmail.com" }`.
      * `facilities`: Danh sách các cụm sân, tọa độ địa lý GeoJSON `Point [kinh độ, vĩ độ]` phục vụ tìm kiếm bán kính `$nearSphere`.
      * `courts`: Các sân con trực thuộc cơ sở thể thao.
-     * `pricing_rules`: Quy tắc giá theo loại ngày, khung giờ vàng/thường, thể thao.
-     * `bookings`: Các đơn đặt sân hoàn tất với các chặng trạng thái (`CONFIRMED`, `CANCELLED`, `COMPLETED`).
+     * `price_rules`: Quy tắc giá theo loại ngày, khung giờ vàng/thường, môn thể thao.
+     * `policies`: Chính sách cọc, hủy và no-show theo phiên bản (versioned).
+     * `bookings`: Các đơn đặt sân với các trạng thái (`HELD`, `CONFIRMED`, `CHECKED_IN`, `CANCELLED`, `NO_SHOW`, `EXPIRED`).
 * **Lệnh nhanh qua Docker Terminal:**
   ```powershell
   # Xem danh sách người dùng trong MongoDB
@@ -225,8 +219,8 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
   1. Tạo kết nối mới loại **Apache Cassandra**.
   2. Cấu hình: **Host:** `localhost`, **Port:** `9042`, **Keyspace:** `sports_booking`.
   3. Các bảng (Table) trọng tâm để kiểm tra:
-     * `slot_status_by_day`: Bảng lưu 17 khung giờ sân theo ngày, hỗ trợ cơ chế khóa chống đặt trùng (LWT `IF NOT EXISTS`).
-     * `audit_by_day_type`: Bảng nhật ký kiểm toán hệ thống. Mỗi khi đăng nhập, đăng xuất, phân quyền hay hủy sân, 1 sự kiện sẽ được ghi nhận tại đây.
+     * `slot_state_by_court_day`: Bảng lưu các khung giờ sân theo ngày, hỗ trợ cơ chế khóa chống đặt trùng (LWT `IF NOT EXISTS`).
+     * `audit_by_day_type` & `audit_by_user`: Bảng nhật ký kiểm toán hệ thống. Mỗi khi đăng nhập, đăng xuất, phân quyền, đặt/hủy sân hay thay đổi dữ liệu, sự kiện được ghi nhận tại đây.
      * `booking_history_by_user`: Lịch sử đặt sân theo từng mã khách hàng.
      * `revenue_by_facility_day`: Doanh thu tổng hợp theo ngày của từng cơ sở.
 * **Lệnh nhanh qua Docker Terminal:**
@@ -235,7 +229,7 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
   docker exec -i sb-cassandra cqlsh -e "SELECT day, event_type, user_id, detail, ip FROM sports_booking.audit_by_day_type LIMIT 10;"
 
   # Xem trạng thái các khung giờ sân trong ngày
-  docker exec -i sb-cassandra cqlsh -e "SELECT date, court_id, slot_code, status, booked_by_user_id FROM sports_booking.slot_status_by_day LIMIT 10;"
+  docker exec -i sb-cassandra cqlsh -e "SELECT court_id, day, slot_start, status, booking_id FROM sports_booking.slot_state_by_court_day LIMIT 10;"
   ```
 
 ---
@@ -246,10 +240,10 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
   1. Tải và mở công cụ **Redis Insight** (chính thức từ Redis).
   2. Bấm **Add Connection** $\rightarrow$ nhập **Host:** `localhost`, **Port:** `6379` (không cần mật khẩu) $\rightarrow$ bấm **Add Redis Database**.
   3. Khám phá các khóa (Keys) nghiệp vụ thời gian thực:
-     * `sb:hold:{courtId}:{date}:{slot}`: Khóa giữ chỗ 300 giây khi khách chọn khung giờ (TTL giảm dần từ 300s về 0).
-     * `sb:waitlist:{courtId}:{date}:{slot}`: Danh sách hàng đợi ưu tiên (Sorted Set - ZSET) xếp hàng nhận sân khi có người nhả chỗ.
-     * `sb:ratelimit:{ip}`: Đếm số lượng request để ngăn chặn spam/DDOS.
-     * `sb:stream:events`: Hàng đợi Redis Stream phân phối sự kiện bất đồng bộ sang Neo4j và Cassandra.
+     * `sb:hold:{<courtId>:<day>}:<HH:mm>`: Khóa giữ chỗ 300 giây khi khách chọn khung giờ (TTL giảm dần từ 300s về 0).
+     * `sb:wait:{<courtId>:<day>}:<HH:mm>`: Danh sách hàng đợi ưu tiên (Sorted Set - ZSET) xếp hàng nhận sân khi có người nhả chỗ.
+     * `sb:rl:*`: Đếm số lượng request để ngăn chặn spam (Rate Limit).
+     * `sb:stream:events`: Hàng đợi Redis Stream phân phối sự kiện bất đồng bộ sang Neo4j, Cassandra và xóa cache.
 * **Lệnh nhanh qua Docker Terminal:**
   ```powershell
   # Xem danh sách tất cả các key đang có trên Redis
@@ -261,12 +255,11 @@ Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn
 
 ---
 
-## 8. Tài khoản Mẫu để Kiểm thử
+## 8. Tài khoản Mẫu (Seed Data)
 
-Seed tạo các bản ghi sau để minh họa dữ liệu và vai trò. Đây không phải cơ chế đăng nhập bằng email mẫu; API hiện yêu cầu Google ID token thật và phiên Redis.
+Seed tạo các bản ghi sau để minh họa dữ liệu và vai trò. API xác thực yêu cầu đăng nhập bằng Google ID Token hoặc tài khoản/mật khẩu để cấp phiên Bearer trên Redis.
 
-* **Khách hàng (`CUSTOMER`):** `an@example.com` (hoặc email Google của bạn sau khi đăng nhập).
-* **Nhân viên trực sân (`STAFF`):** `staff@example.com` (SĐT `0901000010`).
-* **Chủ cơ sở thể thao (`OWNER`):** `owner@example.com` (SĐT `0901000020`).
-* **Quản trị viên hệ thống (`ADMIN`):** `admin@example.com` (SĐT `0901000099`).
->>>>>>> origin/duyen
+* **Khách hàng (`CUSTOMER`):** `an@example.com` (`01JU0001`, hoặc email Google của bạn sau khi đăng nhập).
+* **Nhân viên trực sân (`STAFF`):** `staff@example.com` (`01JU0010`, SĐT `0901000010`).
+* **Chủ cơ sở thể thao (`OWNER`):** `owner@example.com` (`01JU0020`, SĐT `0901000020`).
+* **Quản trị viên hệ thống (`ADMIN`):** `admin@example.com` (`01JU0099`, SĐT `0901000099`).
