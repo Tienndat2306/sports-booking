@@ -47,6 +47,8 @@ import com.huit.sportsbooking.repository.mongo.PolicyMongoRepository;
 import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
 import com.huit.sportsbooking.repository.mongo.UserMongoRepository;
 import com.huit.sportsbooking.repository.redis.RedisLuaExecutor;
+import com.huit.sportsbooking.service.account.AuditService;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -106,6 +108,7 @@ public class BookingServiceImpl implements BookingService {
     private final StringRedisTemplate redisTemplate;
     private final SseHub sseHub;
     private final ObjectMapper objectMapper;
+    private final AuditService auditService;
 
     public BookingServiceImpl(CourtMongoRepository courtRepo,
                               FacilityMongoRepository facilityRepo,
@@ -124,6 +127,30 @@ public class BookingServiceImpl implements BookingService {
                               StringRedisTemplate redisTemplate,
                               SseHub sseHub,
                               ObjectMapper objectMapper) {
+        this(courtRepo, facilityRepo, priceRuleRepo, categoryRepo, policyRepo, bookingRepo, userRepo,
+                notificationRepo, slotStateDao, bookingHistoryDao, bookingEventDao, paymentDao,
+                redisLuaExecutor, streamPublisher, redisTemplate, sseHub, objectMapper, null);
+    }
+
+    @Autowired
+    public BookingServiceImpl(CourtMongoRepository courtRepo,
+                              FacilityMongoRepository facilityRepo,
+                              PriceRuleMongoRepository priceRuleRepo,
+                              CategoryMongoRepository categoryRepo,
+                              PolicyMongoRepository policyRepo,
+                              BookingMongoRepository bookingRepo,
+                              UserMongoRepository userRepo,
+                              NotificationMongoRepository notificationRepo,
+                              SlotStateCassandraDao slotStateDao,
+                              BookingHistoryCassandraDao bookingHistoryDao,
+                              BookingEventCassandraDao bookingEventDao,
+                              PaymentCassandraDao paymentDao,
+                              RedisLuaExecutor redisLuaExecutor,
+                              RedisStreamPublisher streamPublisher,
+                              StringRedisTemplate redisTemplate,
+                              SseHub sseHub,
+                              ObjectMapper objectMapper,
+                              AuditService auditService) {
         this.courtRepo = courtRepo;
         this.facilityRepo = facilityRepo;
         this.priceRuleRepo = priceRuleRepo;
@@ -141,6 +168,7 @@ public class BookingServiceImpl implements BookingService {
         this.redisTemplate = redisTemplate;
         this.sseHub = sseHub;
         this.objectMapper = objectMapper;
+        this.auditService = auditService;
     }
 
     @Override
@@ -502,9 +530,32 @@ public class BookingServiceImpl implements BookingService {
                 throw new AppException(ErrorCode.HOLD_EXPIRED, "Phiên giữ chỗ đã hết hạn");
             }
 
+            boolean forceFullPrepay = false;
+            if (!isPrivilegedRole(actorRole)) {
+                UserDocument customer = userRepo.findById(booking.getUserId()).orElse(null);
+                if (customer != null) {
+                    if ("LOCKED".equalsIgnoreCase(customer.getStatus())) {
+                        throw new AppException(ErrorCode.FORBIDDEN, "Tài khoản của bạn đang bị khóa");
+                    }
+                    if (customer.getBookingRestriction() != null && customer.getBookingRestriction().isActive()) {
+                        if (!customer.getBookingRestriction().isRequirePrepay()) {
+                            throw new AppException(ErrorCode.FORBIDDEN,
+                                    "Tài khoản đang bị hạn chế đặt sân trực tuyến do vi phạm không đến");
+                        }
+                        forceFullPrepay = true;
+                    }
+                }
+            }
+
+            long totalVnd = booking.getPricing() != null ? booking.getPricing().getTotalVnd() : 0L;
             long depositAmount = (request.getAmountVnd() != null && request.getAmountVnd() > 0)
                     ? request.getAmountVnd()
-                    : (booking.getPricing() != null ? booking.getPricing().getDepositVnd() : 0L);
+                    : (forceFullPrepay ? totalVnd
+                    : (booking.getPricing() != null ? booking.getPricing().getDepositVnd() : 0L));
+            if (forceFullPrepay && depositAmount < totalVnd) {
+                throw new AppException(ErrorCode.FORBIDDEN,
+                        "Tài khoản đang áp dụng yêu cầu thanh toán trước 100% giá trị đơn");
+            }
 
             LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
             String paymentId = IdGenerator.nextId("01JPAY");
@@ -732,6 +783,8 @@ public class BookingServiceImpl implements BookingService {
                 Map.of("refundPercent", String.valueOf(refundPercent),
                         "refundVnd", String.valueOf(refundVnd),
                         "reason", reason));
+        recordAuditSafe(actorId, actorRole, "BOOKING_CANCEL", "BOOKING", booking.getId(),
+                "Hủy đơn " + booking.getCode() + " (hoàn " + refundPercent + "% = " + refundVnd + "đ): " + reason);
 
         removeFromNoShowQueueSafe(booking.getId());
         evictScheduleCache(booking.getFacilityId(), bookingDate);
@@ -1125,11 +1178,15 @@ public class BookingServiceImpl implements BookingService {
             log.warn("Không thể ghi booking_history_by_user cho đơn [{}]: {}", booking.getId(), e.getMessage());
         }
 
-        // 2. Ghi sự kiện Q3 (booking_events_by_booking)
+        // 2. Ghi sự kiện Q3 (booking_events_by_booking) & Audit Log Cassandra (UC26)
         appendEventSafe(booking.getId(), "BOOKING_CONFIRMED", actorId,
                 holdId != null ? BookingStatus.HELD.name() : null,
                 BookingStatus.CONFIRMED.name(),
                 Map.of("source", booking.getSource(), "paidVnd", String.valueOf(paidNowVnd)));
+        String actorRole = "COUNTER".equalsIgnoreCase(booking.getSource()) ? "STAFF" : "CUSTOMER";
+        recordAuditSafe(actorId, actorRole, "BOOKING_CREATE", "BOOKING", booking.getId(),
+                "Đặt sân " + booking.getCourtId() + " ngày " + booking.getBookingDate()
+                        + " (" + String.join(",", booking.getSlotStarts() != null ? booking.getSlotStarts() : List.of()) + ")");
 
         // 3. Giải phóng khóa hold Redis (nếu có) & xóa cache lịch sân
         if (holdId != null && !holdId.isBlank()) {
@@ -1203,6 +1260,22 @@ public class BookingServiceImpl implements BookingService {
         byFacilityDay.setStatus(status);
 
         paymentDao.saveDual(byBooking, byFacilityDay);
+        String payActor = (staffId != null && !staffId.isBlank()) ? staffId : booking.getUserId();
+        String payRole = (staffId != null && !staffId.isBlank()) ? "STAFF" : "CUSTOMER";
+        recordAuditSafe(payActor, payRole, "PAYMENT", "PAYMENT", paymentId,
+                type + " " + amountVnd + "đ qua " + method + " cho đơn " + booking.getCode());
+    }
+
+    private void recordAuditSafe(String actorId, String actorRole, String eventType,
+                                 String entityType, String entityId, String detail) {
+        if (auditService == null) {
+            return;
+        }
+        try {
+            auditService.record(actorId, actorRole, eventType, entityType, entityId, detail, null);
+        } catch (Exception e) {
+            log.warn("Không thể ghi audit {} cho {}: {}", eventType, entityId, e.getMessage());
+        }
     }
 
     private String resolveOrCreateWalkInCustomer(WalkInBookingRequest request) {
