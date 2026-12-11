@@ -140,43 +140,9 @@
           <p id="pageHeaderDesc" class="text-xs text-slate-500 mt-1">Tìm kiếm sân thể thao và đặt lịch nhanh chóng, tiện lợi</p>
         </div>
 
-        <!-- Bộ lọc nhanh trên Header -->
-        <div data-profile-overview class="flex flex-wrap items-center gap-2 text-xs">
-          <!-- Cơ sở -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Cơ sở:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer" onchange="selectFacilityForSchedule(this.value)">
-              <option value="FAC01">Tất cả cơ sở</option>
-              <option value="FAC01">Cơ sở 1 - Tân Phú</option>
-              <option value="FAC02">Cơ sở 2 - Tân Bình</option>
-            </select>
-          </div>
-
-          <!-- Môn thể thao -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Môn:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer">
-              <option>Tất cả môn chơi</option>
-              <option>Bóng đá 5 người</option>
-              <option>Cầu lông</option>
-              <option>Bóng chuyền</option>
-            </select>
-          </div>
-
-          <!-- Thời gian -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Thời gian:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer">
-              <option>30 ngày gần đây</option>
-              <option>Hôm nay</option>
-              <option>Tuần này</option>
-            </select>
-          </div>
-
-          <!-- Nút Đặt lại -->
-          <button type="button" onclick="location.reload()" class="rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-1.5 font-semibold transition cursor-pointer">
-            Đặt lại
-          </button>
+        <div data-profile-overview class="flex items-center gap-3 text-xs text-slate-500">
+          <span>Tổng quan toàn hệ thống</span>
+          <button type="button" onclick="loadPublicOverview()" class="btn2 !px-3 !py-1.5 text-xs">Tải lại tổng quan</button>
         </div>
       </div>
 
@@ -207,8 +173,8 @@
             <span>Sân đang phục vụ</span>
             <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
           </div>
-          <div class="text-2xl font-bold text-slate-900 tracking-tight">10 sân</div>
-          <div class="text-[11px] text-emerald-700 font-medium">Tại 2 cơ sở Tân Phú & Tân Bình</div>
+          <div id="overviewCourts" class="text-2xl font-bold text-slate-900 tracking-tight">—</div>
+          <div id="overviewFacilities" class="text-[11px] text-emerald-700 font-medium">Đang tải dữ liệu…</div>
         </div>
 
         <!-- Thẻ 2: Điểm đánh giá -->
@@ -218,9 +184,9 @@
             <i data-lucide="star" class="h-3.5 w-3.5 text-amber-500 fill-amber-500"></i>
           </div>
           <div class="text-2xl font-bold text-amber-500 tracking-tight">
-            4.78 <span class="text-xs font-normal text-slate-400">/ 5.0</span>
+            <span id="overviewRating">—</span> <span class="text-xs font-normal text-slate-400">/ 5.0</span>
           </div>
-          <div class="text-[11px] text-slate-400">Từ hơn 1.200 người chơi</div>
+          <div id="overviewReviews" class="text-[11px] text-slate-400">Đang tải đánh giá…</div>
         </div>
 
         <!-- Thẻ 3: Kèo ghép đang chờ -->
@@ -229,18 +195,18 @@
             <span>Kèo giao lưu mở</span>
             <span class="h-2 w-2 rounded-full bg-amber-400"></span>
           </div>
-          <div class="text-2xl font-bold text-amber-500 tracking-tight">18 kèo</div>
-          <div class="text-[11px] text-slate-400">Đang tìm thêm bạn chơi cùng</div>
+          <div id="overviewMatches" class="text-2xl font-bold text-amber-500 tracking-tight">—</div>
+          <div id="overviewMatchStatus" class="text-[11px] text-slate-400">Đang tải kèo…</div>
         </div>
 
         <!-- Thẻ 4: Khung giờ cao điểm -->
         <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
           <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Giờ vàng thi đấu</span>
+            <span>Giờ mở cửa</span>
             <span class="h-2 w-2 rounded-full bg-blue-500"></span>
           </div>
-          <div class="text-2xl font-bold text-slate-900 tracking-tight">17:00 – 21:00</div>
-          <div class="text-[11px] text-slate-400">Nên giữ chỗ trước 2–3 ngày</div>
+          <div id="overviewHours" class="text-2xl font-bold text-slate-900 tracking-tight">—</div>
+          <div id="overviewHoursStatus" class="text-[11px] text-slate-400">Theo cơ sở đang hoạt động</div>
         </div>
 
       </div>
@@ -285,6 +251,7 @@
   <script th:src="@{/js/module1-search-admin.js}"></script>
   <script th:src="@{/js/module2-booking-schedule.js}"></script>
   <script th:src="@{/js/module3-community-match.js}"></script>
+  <script th:src="@{/js/public-overview.js}"></script>
   <script>
     loadTopCourts();
     renderFacilities();
