@@ -12,5 +12,7 @@ public record FacilityResponse(
         double latitude,
         String openHours,
         List<String> sports,
-        String status
+        String status,
+        double ratingAvg,
+        int ratingCount
 ) {}

@@ -13,6 +13,8 @@ import org.springframework.data.redis.connection.stream.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class StreamConsumerWorker {
@@ -21,6 +23,7 @@ public class StreamConsumerWorker {
     private final RedisStreamPublisher idempotency;
     private final StatsCassandraDao stats;
     private final PlayerNeo4jRepository players;
+    private final ObjectMapper json = new ObjectMapper();
     private final String consumer="member-c-stream-worker";
     private volatile boolean groupReady;
     private volatile boolean neoGroupReady;
@@ -62,12 +65,18 @@ public class StreamConsumerWorker {
                 String eventId=String.valueOf(data.get("eventId"));
                 boolean claimed=false;
                 try {
-                    if("BookingConfirmed".equals(data.get("eventType")) && data.get("eventId")!=null) {
+                    String eventType = data.get("eventType");
+                    if("BookingConfirmed".equals(eventType) && data.get("eventId")!=null) {
                         claimed=idempotency.tryAcquireIdempotency("evt-neo4j",data.get("eventId"),604800);
                         if(claimed) {
                             String starts=data.getOrDefault("slotStarts", "");
                             players.recordBooking(data.get("userId"),data.get("courtId"),data.getOrDefault("sportCode","UNKNOWN"),data.get("bookingId"),data.getOrDefault("day", ""),starts);
                             players.recordPlayedWith(data.get("userId"),data.get("bookingId"),data.getOrDefault("day", ""),starts,data.getOrDefault("sportCode","UNKNOWN"));
+                        }
+                    } else if("UserUpdated".equals(eventType) && data.get("eventId")!=null && data.get("userId")!=null) {
+                        claimed=idempotency.tryAcquireIdempotency("evt-neo4j",data.get("eventId"),604800);
+                        if(claimed) {
+                            syncUserProfileToNeo4j(data);
                         }
                     }
                 } catch(Exception e) {
@@ -79,6 +88,27 @@ public class StreamConsumerWorker {
                 catch(Exception e) { log.warn("Không ACK được sự kiện Neo4j {}; lần đọc tiếp theo sẽ bỏ qua nhờ khóa idempotency",eventId); }
             }
         } catch(Exception e) { log.debug("Stream Neo4j chưa sẵn sàng: {}",e.getMessage()); neoGroupReady=false; }
+    }
+
+    private void syncUserProfileToNeo4j(Map<String, String> data) {
+        String userId = data.get("userId");
+        String fullName = data.getOrDefault("fullName", userId);
+        players.upsertPlayer(userId, fullName);
+        String skillJson = data.get("skillLevels");
+        if (skillJson != null && !skillJson.isBlank()) {
+            try {
+                Map<String, Integer> skills = json.readValue(skillJson, new TypeReference<Map<String, Integer>>() {});
+                if (skills != null) {
+                    skills.forEach((sport, level) -> {
+                        if (sport != null && !sport.isBlank() && level != null && level >= 1 && level <= 5) {
+                            players.setSportLevel(userId, sport, level);
+                        }
+                    });
+                }
+            } catch (Exception ex) {
+                log.warn("Không phân tích được skillLevels cho UserUpdated (userId={}): {}", userId, ex.getMessage());
+            }
+        }
     }
 
     private List<MapRecord<String,Object,Object>> readPendingOrNew(String group,String consumerName) {

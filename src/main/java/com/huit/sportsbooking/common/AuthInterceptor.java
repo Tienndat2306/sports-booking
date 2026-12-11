@@ -30,7 +30,16 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         if (isPublicRead(request.getMethod(), path)) return true;
         response.setHeader("Cache-Control", "no-store");
-        SessionService.AuthenticatedUser user = sessions.authenticate(request.getHeader("Authorization"));
+        String authHeader = request.getHeader("Authorization");
+        if ((authHeader == null || authHeader.isBlank())
+                && "GET".equals(request.getMethod())
+                && "/api/v1/sse/me".equals(path)) {
+            String tokenParam = request.getParameter("token");
+            if (tokenParam != null && !tokenParam.isBlank()) {
+                authHeader = "Bearer " + tokenParam.trim();
+            }
+        }
+        SessionService.AuthenticatedUser user = sessions.authenticate(authHeader);
         request.setAttribute(UserContext.AUTHENTICATED_USER, user);
         if (path.startsWith("/api/v1/admin/") && !"ADMIN".equals(user.role())) throw forbidden();
         if (path.startsWith("/api/v1/owner/") && !"OWNER".equals(user.role()) && !"ADMIN".equals(user.role())) throw forbidden();
@@ -43,6 +52,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (!"GET".equals(method)) return false;
         return "/api/v1/categories".equals(path) || "/api/v1/system/health".equals(path)
                 || "/api/v1/sse/schedule".equals(path) || "/api/v1/facilities".equals(path)
+                || "/api/v1/matches".equals(path)
                 || path.matches("/api/v1/facilities/[^/]+")
                 || path.matches("/api/v1/courts/[^/]+/(schedule|reviews|price)")
                 || path.startsWith("/api/v1/rankings/");

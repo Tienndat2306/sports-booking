@@ -68,4 +68,37 @@ public class SlotStateCassandraDao {
         );
         return Boolean.TRUE.equals(applied);
     }
+
+    /**
+     * Khóa 1 khung giờ bảo trì bằng LWT (IF NOT EXISTS) trên bảng slot_state_by_court_day (UC24).
+     */
+    public boolean lockMaintenanceSlot(String courtId, LocalDate day, LocalTime slotStart, String maintenanceId) {
+        String cql = """
+                INSERT INTO slot_state_by_court_day
+                (court_id, day, slot_start, status, maintenance_id, updated_at)
+                VALUES (?, ?, ?, 'MAINTENANCE', ?, ?)
+                IF NOT EXISTS
+                """;
+        Boolean applied = cqlTemplate.queryForObject(
+                cql, Boolean.class,
+                courtId, day, slotStart, maintenanceId, Instant.now()
+        );
+        return Boolean.TRUE.equals(applied);
+    }
+
+    /**
+     * Mở khóa 1 khung giờ bảo trì khi hoàn tất hoặc hủy lịch bảo trì (UC24).
+     */
+    public boolean releaseMaintenanceSlot(String courtId, LocalDate day, LocalTime slotStart, String maintenanceId) {
+        String cql = """
+                DELETE FROM slot_state_by_court_day
+                WHERE court_id = ? AND day = ? AND slot_start = ?
+                IF status = 'MAINTENANCE' AND maintenance_id = ?
+                """;
+        Boolean applied = cqlTemplate.queryForObject(
+                cql, Boolean.class,
+                courtId, day, slotStart, maintenanceId
+        );
+        return Boolean.TRUE.equals(applied);
+    }
 }

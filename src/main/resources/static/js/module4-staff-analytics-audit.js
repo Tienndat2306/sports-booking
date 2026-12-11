@@ -7,11 +7,10 @@
 let staffBookings = [];
 
 function getStaffPosHeaders() {
-  return {
-    'Content-Type': 'application/json',
-    'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0010',
-    'X-User-Role': localStorage.getItem('sb_admin_role') || 'STAFF'
-  };
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sb_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
 }
 
 function escapeStaffText(value) {
@@ -61,13 +60,19 @@ async function loadStaffBookings() {
     const res = await fetch(`/api/v1/staff/bookings?${params}`, { headers: getStaffPosHeaders() });
     const body = await res.json();
     if (!res.ok || !body.success) throw new Error(body.message || `HTTP ${res.status}`);
-    staffBookings = (body.data || []).map(b => ({
-      id: b.id, code: b.code || b.id, user: b.customerName || b.userId || 'Khách hàng',
-      phone: b.customerPhone || '', noShow: b.noShowCount || 0, court: b.courtId || '',
-      day: b.bookingDate || '', slot: (b.slotStarts || []).join(', '), source: b.source || 'ONLINE',
-      dueVnd: Number(b.remainingVnd || 0), due: `${Number(b.remainingVnd || 0).toLocaleString('vi-VN')}đ`,
-      status: b.status || ''
-    }));
+    const rows = Array.isArray(body.data) ? body.data : (body.data?.items || []);
+    staffBookings = rows.map(b => {
+      const remainingVnd = b.remainingVnd != null
+        ? Number(b.remainingVnd)
+        : Math.max(0, Number(b.pricing?.totalVnd || 0) - Number(b.pricing?.paidVnd || 0));
+      return {
+        id: b.id, code: b.code || b.id, user: b.customerName || b.userId || 'Khách hàng',
+        phone: b.customerPhone || '', noShow: b.noShowCount || 0, court: b.courtId || '',
+        day: b.bookingDate || '', slot: (b.slotStarts || []).join(', '), source: b.source || 'ONLINE',
+        dueVnd: remainingVnd, due: `${remainingVnd.toLocaleString('vi-VN')}đ`,
+        status: b.status || ''
+      };
+    });
     renderStaffTable();
   } catch (error) {
     staffBookings = [];
@@ -219,7 +224,7 @@ async function saveMaintenance() {
   const request = { courtId, facilityId: courtId.split('-')[0], reason: $('#maintenanceReason').value,
     windows: [{ day: $('#maintenanceDay').value, fromSlot: $('#maintenanceFrom').value, toSlot: $('#maintenanceTo').value }] };
   try {
-    const res = await fetch('/api/v1/owner/maintenance', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Role': 'OWNER', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0020' }, body: JSON.stringify(request) });
+    const res = await fetch('/api/v1/owner/maintenance', { method: 'POST', headers: getStaffPosHeaders(), body: JSON.stringify(request) });
     const body = await res.json();
     if (!res.ok || !body.success) return alert(body.message || 'Không thể tạo lịch bảo trì');
     activeMaintenanceId = body.data.id;
@@ -238,7 +243,7 @@ async function loadMaintenanceList() {
   const courtId = $('#maintenanceCourt')?.value || 'FAC01-BM-02';
   const facilityId = courtId.split('-')[0];
   try {
-    const res = await fetch(`/api/v1/owner/maintenance?facilityId=${encodeURIComponent(facilityId)}`);
+    const res = await fetch(`/api/v1/owner/maintenance?facilityId=${encodeURIComponent(facilityId)}`, { headers: getStaffPosHeaders() });
     const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được lịch');
     const rows = body.data || [];
     el.innerHTML = rows.length ? rows.map(item => `<div class="card flex flex-wrap items-center justify-between gap-2 !p-3"><span><b>${item.courtId}</b> · ${item.windows?.map(w => `${w.day} ${w.fromSlot}-${w.toSlot}`).join(', ')} · ${item.reason || ''}</span><span class="flex gap-2"><button class="btn2 !py-1 text-xs" onclick="viewMaintenanceAffected('${item.id}')">Đơn ảnh hưởng</button><button class="btn2 !py-1 text-xs" onclick="completeMaintenance('${item.id}')">Hoàn tất</button><button class="btn2 !py-1 text-xs !text-rose-600" onclick="cancelMaintenance('${item.id}')">Hủy lịch</button></span></div>`).join('') : '<div class="text-slate-500">Chưa có lịch bảo trì đang hoạt động tại cơ sở này.</div>';
@@ -247,20 +252,20 @@ async function loadMaintenanceList() {
 
 async function viewMaintenanceAffected(id) {
   activeMaintenanceId = id;
-  try { const res = await fetch(`/api/v1/owner/maintenance/${id}/affected`); const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được đơn bị ảnh hưởng'); renderAffectedBookings(body.data || []); }
+  try { const res = await fetch(`/api/v1/owner/maintenance/${id}/affected`, { headers: getStaffPosHeaders() }); const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được đơn bị ảnh hưởng'); renderAffectedBookings(body.data || []); }
   catch (error) { alert(error.message); }
 }
 
 async function completeMaintenance(id) {
   if (!confirm('Đánh dấu lịch bảo trì này đã hoàn tất và mở lại các khung giờ?')) return;
-  const res = await fetch(`/api/v1/owner/maintenance/${id}/complete`, { method: 'POST', headers: { 'X-User-Role': 'OWNER', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0020' } });
+  const res = await fetch(`/api/v1/owner/maintenance/${id}/complete`, { method: 'POST', headers: getStaffPosHeaders() });
   const body = await res.json(); if (!res.ok || !body.success) return alert(body.message || 'Không thể hoàn tất bảo trì');
   loadMaintenanceList();
 }
 
 async function cancelMaintenance(id) {
   if (!confirm('Hủy lịch bảo trì này và mở lại các khung giờ?')) return;
-  const res = await fetch(`/api/v1/owner/maintenance/${id}`, { method: 'DELETE', headers: { 'X-User-Role': 'OWNER', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0020' } });
+  const res = await fetch(`/api/v1/owner/maintenance/${id}`, { method: 'DELETE', headers: getStaffPosHeaders() });
   const body = await res.json(); if (!res.ok || !body.success) return alert(body.message || 'Không thể hủy bảo trì');
   loadMaintenanceList();
 }
@@ -274,7 +279,7 @@ async function resolveMaintenance(bookingId, resolution) {
     const slots = prompt('Các khung bắt đầu, phân tách bằng dấu phẩy (ví dụ 18:00,19:00):'); if (!slots) return;
     newSlotStarts = slots.split(',').map(x => x.trim());
   }
-  const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Role': 'OWNER' }, body: JSON.stringify({ bookingId, resolution, newCourtId, newBookingDate, newSlotStarts }) });
+  const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, { method: 'POST', headers: getStaffPosHeaders(), body: JSON.stringify({ bookingId, resolution, newCourtId, newBookingDate, newSlotStarts }) });
   const body = await res.json(); if (!res.ok || !body.success) alert(body.message || 'Không thể xử lý đơn bị ảnh hưởng'); else { alert('Đã xử lý đơn đặt theo phương án đã chọn.'); const item = body.data.affectedBookings?.find(x => x.bookingId === bookingId); if (item) renderAffectedBookings(body.data.affectedBookings); }
 }
 
@@ -288,8 +293,8 @@ async function loadAnalyticsFromApi() {
   try {
     const results = await Promise.all(facilities.map(async id => {
       const [revRes, usageRes] = await Promise.all([
-        fetch(`/api/v1/owner/stats/revenue?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`),
-        fetch(`/api/v1/owner/stats/usage?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`)
+        fetch(`/api/v1/owner/stats/revenue?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() }),
+        fetch(`/api/v1/owner/stats/usage?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() })
       ]);
       const [revBody, usageBody] = await Promise.all([revRes.json(), usageRes.json()]);
       if (!revRes.ok || !usageRes.ok || !revBody.success || !usageBody.success) throw new Error(revBody.message || usageBody.message || 'Không tải được thống kê');

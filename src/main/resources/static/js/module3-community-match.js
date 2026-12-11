@@ -4,6 +4,13 @@
  * (Player, Match, Sport, Court; FRIEND, FOLLOWS, PLAYS, PLAYED_WITH, BOOKED).
  */
 let currentMatchSport = 'ALL';
+function getCommunityHeaders(withJson = false) {
+  const headers = {};
+  if (withJson) headers['Content-Type'] = 'application/json';
+  const token = localStorage.getItem('sb_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 function renderMatches(sportFilter = currentMatchSport) {
   const el = $('#matchFeed');
   if (!el) return;
@@ -22,7 +29,7 @@ function renderMatches(sportFilter = currentMatchSport) {
 }
 
 async function joinMatchApi(id) {
-  const res = await fetch(`/api/v1/matches/${encodeURIComponent(id)}/join`, { method: 'POST', headers: { 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' } });
+  const res = await fetch(`/api/v1/matches/${encodeURIComponent(id)}/join`, { method: 'POST', headers: getCommunityHeaders() });
   const body = await res.json();
   if (!res.ok || !body.success) return alert(body.message || 'Không thể tham gia kèo');
   alert('Đã tham gia kèo'); renderMatches();
@@ -38,7 +45,7 @@ async function submitNewMatch() {
   const time = $('#mTime')?.value || '18:00';
   if (!$('#mTitle').value.trim() || !date || !time || Number($('#mNeeded')?.value || 0) < 1) return alert('Vui lòng nhập tiêu đề, ngày giờ và số người cần tuyển hợp lệ.');
   const request = { title: $('#mTitle').value.trim(), sportCode: $('#mSport').value, court: { id: $('#mCourt').value }, startAt: `${date}T${time}:00+07:00`, needed: Number($('#mNeeded')?.value || 1), note: $('#mLevel')?.value || '' };
-  const res = await fetch('/api/v1/matches', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' }, body: JSON.stringify(request) });
+  const res = await fetch('/api/v1/matches', { method: 'POST', headers: getCommunityHeaders(true), body: JSON.stringify(request) });
   const body = await res.json();
   if (!res.ok || !body.success) return alert(body.message || 'Không thể đăng kèo');
   closeModal('createMatchModal'); renderMatches(currentMatchSport);
@@ -49,7 +56,7 @@ function renderTeammates() {
   if (!el) return;
   el.innerHTML = '<div class="text-slate-500">Đang tải gợi ý…</div>';
   const sport = $('#mateSport')?.value || 'FOOTBALL5';
-  fetch(`/api/v1/recommendations/players?sport=${encodeURIComponent(sport)}`, { headers: { 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' } }).then(r => r.json()).then(body => {
+  fetch(`/api/v1/recommendations/players?sport=${encodeURIComponent(sport)}`, { headers: getCommunityHeaders() }).then(r => r.json()).then(body => {
     if (!body.success || !Array.isArray(body.data)) throw new Error(body.message || 'Không tải được gợi ý');
     el.innerHTML = body.data.length ? body.data.map(p => `<div class="flex items-center gap-3"><div class="grid h-9 w-9 place-items-center rounded-full bg-emerald-50 font-bold text-emerald-700">${(p.name || '?').slice(0,1)}</div><div class="flex-1"><div class="font-semibold">${p.name || p.id}</div><div class="text-xs text-slate-500">${p.reason || `Cùng môn ${sport} · Trình độ ${p.level || 3}/5`}</div></div><button class="btn2 !px-2.5 !py-1 text-xs" onclick="addFriendApi('${p.id}')">Kết bạn</button><button class="btn2 !px-2.5 !py-1 text-xs" onclick="followPlayerApi('${p.id}')">Theo dõi</button></div>`).join('') : '<div class="text-slate-500">Chưa có người chơi phù hợp. Thử môn khác hoặc kết bạn thêm.</div>';
   }).catch(error => { el.innerHTML = `<div class="text-rose-600">${error.message}</div>`; });
@@ -57,7 +64,7 @@ function renderTeammates() {
 }
 
 async function followPlayerApi(id) {
-  const res = await fetch(`/api/v1/players/${encodeURIComponent(id)}/follow`, { method: 'POST', headers: { 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' } });
+  const res = await fetch(`/api/v1/players/${encodeURIComponent(id)}/follow`, { method: 'POST', headers: getCommunityHeaders() });
   const body = await res.json(); if (!res.ok || !body.success) alert(body.message || 'Không thể theo dõi'); else alert('Đã theo dõi người chơi.');
 }
 
@@ -65,13 +72,13 @@ async function renderRecommendedCourts(sport = 'FOOTBALL5') {
   const el = $('#courtRecommendations'); if (!el) return;
   el.innerHTML = '<div class="text-slate-500">Đang tải gợi ý sân…</div>';
   try {
-    const res = await fetch(`/api/v1/recommendations/courts?sport=${encodeURIComponent(sport)}`, { headers: { 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' } });
+    const res = await fetch(`/api/v1/recommendations/courts?sport=${encodeURIComponent(sport)}`, { headers: getCommunityHeaders() });
     const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được gợi ý sân');
     el.innerHTML = body.data?.length ? body.data.map(c => `<div class="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5"><div><b>${c.name || c.id}</b><div class="text-slate-500">${c.sportCode || sport} · Được gợi ý từ mạng lưới người chơi</div></div><button class="btn2 !px-2.5 !py-1 text-xs" onclick="selectFacilityForSchedule('${String(c.id || '').split('-').slice(0,1)[0]}')">Xem sân</button></div>`).join('') : '<div class="text-slate-500">Chưa có sân được bạn bè đặt cho môn này.</div>';
   } catch (error) { el.innerHTML = `<div class="text-rose-600">${error.message}</div>`; }
 }
 
 async function addFriendApi(id) {
-  const res = await fetch(`/api/v1/friends/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' } });
+  const res = await fetch(`/api/v1/friends/${encodeURIComponent(id)}`, { method: 'POST', headers: getCommunityHeaders() });
   const body = await res.json(); if (!res.ok || !body.success) alert(body.message || 'Không thể kết bạn'); else renderTeammates();
 }

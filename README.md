@@ -12,7 +12,7 @@ Hệ thống áp dụng kiến trúc **Polyglot Persistence** kết hợp đồn
 | **Nền tảng dùng chung** | Docker 4 CSDL, toàn bộ Models/Repositories, 4 Lua Scripts, `RedisStreamPublisher`, `SseHub`, Google OAuth mẫu, Facility API mẫu, 3 cổng giao diện (`/`, `/admin`, `/login`) | **Hoàn thành (100%)** | Sẵn sàng cho cả nhóm chạy ngay |
 | **Thành viên A** *(Trưởng nhóm)* | **Lõi Đặt Sân, Thanh Toán, Quầy POS & Worker Nền** (`UC09 – UC15`, `BookingBackgroundWorker`, SSE realtime, Frontend `module2` & POS `module4`) | **Hoàn thành (100%)** | Đã gộp vào `main`, **23/23 unit test pass** (bao gồm test 50 luồng LWT NFR01 & fallback Redis NFR05) |
 | **Thành viên B** | Tài khoản, Danh mục, Quản trị Cơ sở/Giá/Chính sách versioned & Audit Log (`UC01 – UC07, UC21 – UC23, UC25 – UC26`) | **Hoàn thành (100%)** | Đã gộp từ nhánh `duyen` (**171/171 unit test pass** + 6 IT + test FE) |
-| **Thành viên C** | Mạng xã hội Neo4j, Tìm kiếm `2dsphere`, Bảo trì & Thống kê (`UC08, UC16 – UC20, UC24`, Stream `cg-neo4j`, `cg-stats`) | **Đang tích hợp** | Gộp từ `feature/member-c-community-stats` và hoàn thiện tích hợp |
+| **Thành viên C** | Mạng xã hội Neo4j, Tìm kiếm `2dsphere`, Bảo trì & Thống kê (`UC08, UC16 – UC20, UC24`, Stream `cg-neo4j`, `cg-stats`) | **Hoàn thành (100%)** | Đã gộp từ `feature/member-c-community-stats`, bổ sung phần còn thiếu (rating, maintenance LWT, `UserUpdated` $\rightarrow$ Neo4j) & unit test |
 
 ---
 

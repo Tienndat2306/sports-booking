@@ -111,11 +111,10 @@ function resumeActiveHold() {
 }
 
 function getBookingHeaders() {
-  return {
-    'Content-Type': 'application/json',
-    'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001',
-    'X-User-Role': localStorage.getItem('sb_role') || 'CUSTOMER'
-  };
+  const headers = { 'Content-Type': 'application/json' };
+  const token = localStorage.getItem('sb_token');
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
 }
 
 function mapApiSlotStatus(status) {
@@ -376,9 +375,10 @@ function connectScheduleSse(facilityId) {
  */
 function connectUserNotificationSse() {
   if (typeof EventSource === 'undefined' || userEventSource) return;
-  const userId = localStorage.getItem('sb_user_id') || '01JU0001';
+  const token = localStorage.getItem('sb_token');
+  if (!token) return;
   try {
-    userEventSource = new EventSource(`/api/v1/sse/me?userId=${encodeURIComponent(userId)}`);
+    userEventSource = new EventSource(`/api/v1/sse/me?token=${encodeURIComponent(token)}`);
     userEventSource.addEventListener('waitlist-available', ev => {
       try {
         const msg = JSON.parse(ev.data);
@@ -845,7 +845,7 @@ async function showReviewPrompt(bookingId, code, courtId) {
   const comment = prompt(`Nhập nhận xét cho đơn ${code}:`, 'Mặt sân rất tốt, đèn chiếu sáng rõ!');
   if (comment === null) return;
   try {
-    const res = await fetch('/api/v1/reviews', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' }, body: JSON.stringify({ bookingId, rating, comment }) });
+    const res = await fetch('/api/v1/reviews', { method: 'POST', headers: getBookingHeaders(), body: JSON.stringify({ bookingId, rating, comment }) });
     const body = await res.json();
     if (res.ok && body.success) {
       const booking = myBookingsData.find(item => item.id === bookingId);

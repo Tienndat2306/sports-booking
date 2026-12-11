@@ -5,7 +5,9 @@ import com.huit.sportsbooking.common.ErrorCode;
 import com.huit.sportsbooking.model.mongo.FacilityDocument;
 import com.huit.sportsbooking.repository.mongo.CourtMongoRepository;
 import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
+import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import java.util.List;
 import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,7 +22,8 @@ class FacilityServiceTest {
         f.setStatus("INACTIVE");
         when(facilities.findById("FAC01")).thenReturn(Optional.of(f));
         assertEquals(ErrorCode.RESOURCE_NOT_FOUND, assertThrows(AppException.class,
-                () -> new FacilityService(facilities, courts).getFacilityDetail("FAC01")).getErrorCode());
+                () -> new FacilityService(facilities, courts, mock(MongoTemplate.class), mock(PriceRuleMongoRepository.class))
+                        .getFacilityDetail("FAC01")).getErrorCode());
         verifyNoInteractions(courts);
     }
 
@@ -33,7 +36,8 @@ class FacilityServiceTest {
         f.setStatus("ACTIVE");
         when(facilities.findById("FAC01")).thenReturn(Optional.of(f));
         when(courts.findByFacilityIdAndStatus("FAC01", "ACTIVE")).thenReturn(List.of());
-        assertNotNull(new FacilityService(facilities, courts).getFacilityDetail("FAC01"));
+        assertNotNull(new FacilityService(facilities, courts, mock(MongoTemplate.class), mock(PriceRuleMongoRepository.class))
+                .getFacilityDetail("FAC01"));
         verify(courts).findByFacilityIdAndStatus("FAC01", "ACTIVE");
     }
 }
