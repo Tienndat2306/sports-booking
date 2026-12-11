@@ -745,50 +745,72 @@ async function cancelHoldAndBack() {
   go('schedule');
 }
 
-let myBookingsData = [
-  { id: '01JB0001', code: 'BK-20261120-0001', courtId: 'FAC01-FB-01', court: 'FAC01-FB-01 · Sân bóng đá 1', date: '2026-11-20', slots: '18:00, 19:00', total: '700.000đ', paid: '210.000đ', status: 'CONFIRMED' }
-];
+let myBookingsData = [];
+let myBookingsFilter = 'ALL';
+let myBookingsLoadState = 'idle';
+let myBookingsRequest = 0;
+let myBookingDetailRequest = 0;
+const bookingStatusLabels = {
+  HELD: 'Đang giữ chỗ', CONFIRMED: 'Đã xác nhận', CHECKED_IN: 'Đã nhận sân',
+  COMPLETED: 'Hoàn thành', CANCELED: 'Đã hủy', NO_SHOW: 'Không đến', EXPIRED: 'Hết hạn'
+};
+const bookingMoney = value => Number.isFinite(value) && value >= 0 ? value.toLocaleString('vi-VN') + 'đ' : '—';
+function bookingElement(tag, text, className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+function clearMyBookingsSession() {
+  myBookingsRequest++;
+  myBookingDetailRequest++;
+  myBookingsData = [];
+  myBookingsLoadState = 'unauthenticated';
+  renderMyBookings();
+  const detail = $('#eventModalBody');
+  if (detail) detail.replaceChildren(bookingElement('p', 'Đăng nhập để xem thông tin đơn đặt sân.'));
+}
+window.addEventListener('sb-session-expired', clearMyBookingsSession);
 
-async function loadMyBookings(filter = 'ALL') {
+async function loadMyBookings(filter = myBookingsFilter) {
+  myBookingsFilter = filter;
+  if (!localStorage.getItem('sb_token')) { clearMyBookingsSession(); return; }
+  const request = ++myBookingsRequest;
+  myBookingsData = [];
+  myBookingsLoadState = 'loading';
+  renderMyBookings();
   try {
-    const res = await fetch('/api/v1/bookings/me', { headers: getBookingHeaders() });
-    if (res.ok) {
-      const body = await res.json();
-      if (body.success && Array.isArray(body.data)) {
-        myBookingsData = body.data.map(b => ({
-          id: b.id,
-          code: b.code,
-          courtId: b.courtId,
-          court: `${b.courtId} (${b.sportCode || ''})`,
-          date: b.bookingDate,
-          slots: Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '',
-          total: (b.totalVnd || 0).toLocaleString('vi-VN') + 'đ',
-          paid: `Đã thanh toán: ${(b.paidVnd || 0).toLocaleString('vi-VN')}đ (Còn thiếu: ${(b.remainingVnd || 0).toLocaleString('vi-VN')}đ)`,
-          status: b.status,
-          review: null
-        }));
-        const completed = myBookingsData.filter(b => b.status === 'COMPLETED' && b.courtId);
-        const courtIds = [...new Set(completed.map(b => b.courtId))];
-        await Promise.all(courtIds.map(async courtId => {
-          try {
-            const response = await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
-            const result = await response.json();
-            if (response.ok && result.success && Array.isArray(result.data)) {
-              result.data.forEach(review => {
-                const booking = completed.find(item => item.id === review.bookingId);
-                if (booking) booking.review = review;
-              });
-            }
-          } catch (err) {
-            console.warn(`Không thể tải đánh giá sân ${courtId}:`, err.message);
-          }
-        }));
-      }
-    }
+    const res = await fetch('/api/v1/bookings/me', { headers: getBookingHeaders(), cache: 'no-store' });
+    if (request !== myBookingsRequest) return;
+    if (res.status === 401) { clearMyBookingsSession(); return; }
+    const body = await res.json();
+    if (!res.ok || !body.success || !Array.isArray(body.data)) throw new Error('Invalid booking response');
+    const records = body.data.map(b => ({
+      ...b, court: `${b.courtId || 'Chưa có thông tin sân'}${b.sportCode ? ' (' + b.sportCode + ')' : ''}`,
+      date: b.bookingDate || '—', slots: Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '—', review: null
+    }));
+    const completed = records.filter(b => b.status === 'COMPLETED' && b.courtId);
+    await Promise.all([...new Set(completed.map(b => b.courtId))].map(async courtId => {
+      try {
+        const response = await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
+        const result = await response.json();
+        if (response.ok && result.success && Array.isArray(result.data)) {
+          result.data.forEach(review => {
+            const booking = completed.find(item => item.id === review.bookingId);
+            if (booking) booking.review = review;
+          });
+        }
+      } catch (err) { console.warn('Không thể tải đánh giá sân:', err.message); }
+    }));
+    if (request !== myBookingsRequest) return;
+    myBookingsData = records;
+    myBookingsLoadState = 'ready';
   } catch (err) {
-    console.warn('Không thể tải danh sách đơn từ API:', err.message);
+    if (request !== myBookingsRequest) return;
+    myBookingsData = [];
+    myBookingsLoadState = 'error';
   }
-  renderMyBookings(filter);
+  renderMyBookings();
 }
 
 /**
@@ -855,35 +877,67 @@ async function rescheduleMyBooking(bookingId, defaultDate) {
   }
 }
 
-function renderMyBookings(filter = 'ALL') {
+function renderMyBookings(filter = myBookingsFilter) {
   const el = $('#myBookingList');
   if (!el) return;
+  el.replaceChildren();
+  el.setAttribute('aria-busy', String(myBookingsLoadState === 'loading'));
+  if (myBookingsLoadState === 'unauthenticated' || !localStorage.getItem('sb_token')) {
+    el.append(bookingElement('p', 'Đăng nhập để xem đơn đặt sân của bạn.', 'card text-sm text-slate-600'));
+    const link = bookingElement('a', 'Đăng nhập', 'btn');
+    link.href = '/login';
+    el.append(link);
+    return;
+  }
+  if (myBookingsLoadState === 'idle' || myBookingsLoadState === 'loading') {
+    el.append(bookingElement('p', 'Đang tải đơn đặt sân…', 'card text-sm text-slate-500'));
+    return;
+  }
+  if (myBookingsLoadState === 'error') {
+    el.append(bookingElement('p', 'Không tải được đơn đặt sân. Vui lòng thử lại.', 'card text-sm text-rose-600'));
+    const retry = bookingElement('button', 'Thử lại', 'btn2');
+    retry.type = 'button';
+    retry.addEventListener('click', () => loadMyBookings());
+    el.append(retry);
+    return;
+  }
   const list = myBookingsData.filter(b => filter === 'ALL' || b.status === filter);
-  el.innerHTML = list.map(b => `
-    <div class="card flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <div class="flex items-center gap-2">
-          <b class="text-base">${b.court}</b>
-          <span class="tag ${b.status === 'CONFIRMED' || b.status === 'CHECKED_IN' ? 'bg-emerald-50 text-emerald-700' : b.status === 'COMPLETED' ? 'bg-blue-50 text-blue-700' : 'bg-rose-50 text-rose-700'}">${b.status}</span>
-        </div>
-        <div class="mt-1 text-sm text-slate-500">Mã đơn: <b>${b.code}</b> · Ngày: ${b.date} · Khung: ${b.slots}</div>
-        <div class="mt-1 text-sm">Tổng: <b>${b.total}</b> · ${b.paid}</div>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button class="btn2 !py-1.5 text-xs" onclick="showBookingTimeline('${b.code}')">Xem lịch sử đơn</button>
-        ${b.status === 'CONFIRMED' ? `
-          <button class="btn2 !py-1.5 text-xs" onclick="rescheduleMyBooking('${b.id}','${b.date}')">Đổi lịch</button>
-          <button class="btn2 !py-1.5 text-xs" onclick="openModal('createMatchModal')">Tạo kèo giao lưu</button>
-          <button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="cancelMyBooking('${b.id}')">Hủy đơn</button>
-        ` : ''}
-        ${b.status === 'COMPLETED' ? `
-          ${b.review
-            ? `<button class="btn2 !py-1.5 text-xs" onclick="showSavedReview('${b.id}')">★ Xem đánh giá (${b.review.rating}/5)</button>`
-            : `<button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.id}','${b.code}','${b.courtId}')">★ Đánh giá sân</button>`}
-        ` : ''}
-      </div>
-    </div>
-  `).join('');
+  if (!list.length) {
+    el.append(bookingElement('p', myBookingsData.length ? 'Không có đơn ở trạng thái đã chọn.' : 'Chưa có đơn đặt sân.', 'card text-sm text-slate-500'));
+    return;
+  }
+  list.forEach(b => {
+    const card = bookingElement('article', '', 'card flex flex-wrap items-center justify-between gap-4');
+    const info = bookingElement('div', '');
+    const heading = bookingElement('div', '', 'flex flex-wrap items-center gap-2');
+    const statusColor = ['CONFIRMED', 'CHECKED_IN'].includes(b.status) ? 'bg-emerald-50 text-emerald-700'
+      : b.status === 'COMPLETED' ? 'bg-blue-50 text-blue-700'
+      : ['CANCELED', 'NO_SHOW', 'EXPIRED'].includes(b.status) ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600';
+    heading.append(bookingElement('b', b.court, 'text-base'), bookingElement('span', bookingStatusLabels[b.status] || b.status || 'Chưa rõ', 'tag ' + statusColor));
+    const closed = ['CANCELED', 'EXPIRED'].includes(b.status);
+    info.append(heading,
+      bookingElement('p', `Mã đơn: ${b.code || '—'} · Ngày: ${b.date} · Khung: ${b.slots}`, 'mt-1 text-sm text-slate-500'),
+      bookingElement('p', `Tổng: ${bookingMoney(b.totalVnd)} · Đã thanh toán: ${bookingMoney(b.paidVnd)}${closed ? '' : ' · Còn lại: ' + bookingMoney(b.remainingVnd)}`, 'mt-1 text-sm'));
+    const actions = bookingElement('div', '', 'flex flex-wrap gap-2');
+    const action = (label, callback, extra = '') => {
+      const button = bookingElement('button', label, 'btn2 !py-1.5 text-xs ' + extra);
+      button.type = 'button';
+      button.addEventListener('click', callback);
+      actions.append(button);
+    };
+    action('Xem chi tiết', () => showBookingTimeline(b.id));
+    if (b.status === 'CONFIRMED') {
+      action('Đổi lịch', () => rescheduleMyBooking(b.id, b.date));
+      action('Tạo kèo giao lưu', () => openModal('createMatchModal'));
+      action('Hủy đơn', () => cancelMyBooking(b.id), '!text-rose-600');
+    }
+    if (b.status === 'COMPLETED') {
+      if (b.review) action(`★ Xem đánh giá (${b.review.rating}/5)`, () => showSavedReview(b.id));
+      else action('★ Đánh giá sân', () => showReviewPrompt(b.id, b.code, b.courtId));
+    }
+    card.append(info, actions);
+    el.append(card);
+  });
 }
 
 function showSavedReview(bookingId) {
@@ -904,20 +958,46 @@ function showSavedReview(bookingId) {
 }
 
 function filterMyBookings(st, el) {
-  selectChip(el);
-  renderMyBookings(st);
+  if (el) selectChip(el);
+  myBookingsFilter = st;
+  renderMyBookings();
 }
 
-function showBookingTimeline(code) {
-  $('#eventModalTitle').textContent = `Chi tiết lịch sử – Đơn ${code}`;
-  $('#eventModalBody').innerHTML = `
-    <div class="rounded-xl bg-slate-50 p-3 space-y-2 text-xs">
-      <div class="font-bold text-slate-700">Các thao tác đã thực hiện:</div>
-      <div>• Đã giữ chỗ thành công trong 5 phút</div>
-      <div>• Đã xác nhận thanh toán cọc và đặt sân</div>
-    </div>
-  `;
+async function showBookingTimeline(bookingId) {
+  const request = ++myBookingDetailRequest;
+  const container = $('#eventModalBody');
+  $('#eventModalTitle').textContent = 'Chi tiết đơn đặt sân';
+  container.replaceChildren(bookingElement('p', 'Đang tải chi tiết đơn…', 'text-slate-500'));
   openModal('eventModal');
+  try {
+    const response = await fetch(`/api/v1/bookings/${encodeURIComponent(bookingId)}`, { headers: getBookingHeaders(), cache: 'no-store' });
+    if (request !== myBookingDetailRequest) return;
+    if (response.status === 401) { clearMyBookingsSession(); return; }
+    const result = await response.json();
+    if (!response.ok || !result.success || !result.data) throw new Error('Invalid booking detail');
+    if (request !== myBookingDetailRequest) return;
+    const b = result.data;
+    container.replaceChildren();
+    const dateTime = value => {
+      const date = value ? new Date(value) : null;
+      return date && Number.isFinite(date.getTime()) ? date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—';
+    };
+    [
+      ['Mã đơn', b.code || '—'], ['Sân', b.courtId || '—'],
+      ['Ngày', b.bookingDate || '—'], ['Khung giờ', Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '—'],
+      ['Trạng thái', bookingStatusLabels[b.status] || b.status || 'Chưa rõ'],
+      ['Tổng tiền', bookingMoney(b.totalVnd)], ['Đã thanh toán', bookingMoney(b.paidVnd)],
+      ...(['CANCELED', 'EXPIRED'].includes(b.status) ? [] : [['Còn lại', bookingMoney(b.remainingVnd)]]),
+      ['Tạo lúc', dateTime(b.createdAt)], ['Cập nhật gần nhất', dateTime(b.updatedAt)]
+    ].forEach(([label, value]) => container.append(bookingElement('p', `${label}: ${value}`)));
+  } catch (err) {
+    if (request !== myBookingDetailRequest) return;
+    container.replaceChildren(bookingElement('p', 'Không tải được chi tiết đơn. Vui lòng thử lại.', 'text-rose-600'));
+    const retry = bookingElement('button', 'Thử lại', 'btn2');
+    retry.type = 'button';
+    retry.addEventListener('click', () => showBookingTimeline(bookingId));
+    container.append(retry);
+  }
 }
 
 async function showReviewPrompt(bookingId, code, courtId) {

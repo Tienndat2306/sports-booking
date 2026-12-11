@@ -8,7 +8,8 @@
       <span class="tag bg-emerald-50 text-emerald-700">Lịch sử đặt sân</span>
       <h1 class="mt-1 text-2xl font-bold">Đơn đặt sân của tôi</h1>
     </div>
-    <div class="flex flex-wrap gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <button type="button" class="btn2 !py-1.5 text-xs" onclick="loadMyBookings()">Tải lại</button>
       <span class="chip on" onclick="filterMyBookings('ALL', this)">Tất cả</span>
       <span class="chip" onclick="filterMyBookings('CONFIRMED', this)">Đã xác nhận</span>
       <span class="chip" onclick="filterMyBookings('COMPLETED', this)">Hoàn thành</span>
