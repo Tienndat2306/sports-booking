@@ -399,6 +399,18 @@
     const roleTagEl = document.getElementById('adminRoleTag');
     const avatarEl = document.getElementById('adminAvatarChar');
     const roleSelect = document.getElementById('adminRoleSelect');
+    const indicator = document.getElementById('adminSessionIndicator');
+    indicator?.classList.toggle('bg-emerald-500', Boolean(me));
+    indicator?.classList.toggle('bg-slate-300', !me);
+    const accountLink = document.getElementById('adminAccountLink');
+    if (accountLink) {
+      accountLink.setAttribute('aria-label', me ? 'Xem hồ sơ cá nhân' : 'Đăng nhập');
+      accountLink.setAttribute('title', me ? 'Xem hồ sơ cá nhân' : 'Đăng nhập');
+      accountLink.setAttribute('href', me ? '/profile' : '/login');
+    }
+    avatarEl?.toggleAttribute('hidden', !me);
+    document.getElementById('adminAvatarIcon')?.toggleAttribute('hidden', Boolean(me));
+    document.querySelector('[data-b-logout]')?.toggleAttribute('hidden', !me);
     if (me) {
       SB.text(userNameEl, me.fullName);
       SB.text(roleTagEl, roleLabel(me.role));
@@ -412,7 +424,7 @@
     }
     SB.text(userNameEl, expired ? 'Phiên đã hết hạn' : 'Chưa đăng nhập');
     SB.text(roleTagEl, 'Cần đăng nhập quản lý');
-    SB.text(avatarEl, '?');
+    SB.text(avatarEl, '');
     if (roleSelect && roleSelect.options[0]) {
       roleSelect.options[0].textContent = expired ? 'Phiên đã hết hạn' : 'Chưa đăng nhập';
       roleSelect.value = '';
@@ -433,13 +445,17 @@
         session.classList.add('hidden');
         session.replaceChildren();
       }
-      const userCard = document.getElementById('adminUserName')?.closest('.rounded-xl');
+      const userCard = document.getElementById('adminAccountCard');
       if (userCard && !userCard.querySelector('[data-b-logout]')) {
-        const logoutBtn = el('button', 'Thoát', 'text-[11px] font-semibold text-rose-600 hover:underline shrink-0 ml-2 cursor-pointer');
+        const logoutBtn = el('button', undefined, 'h-9 w-9 grid place-items-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer');
+        logoutBtn.setAttribute('aria-label', 'Đăng xuất');
+        logoutBtn.setAttribute('title', 'Đăng xuất');
+        logoutBtn.append(iconEl('log-out'));
         logoutBtn.type = 'button';
         logoutBtn.setAttribute('data-b-logout', '1');
         logoutBtn.addEventListener('click', () => SB.logout().catch(error => status(error.message, true)));
-        userCard.append(logoutBtn);
+        const accountActions = userCard.querySelector('[data-admin-account-actions]') || userCard;
+        accountActions.append(logoutBtn); refreshIcons();
       }
       const tabsEl = document.getElementById('b-tabs');
       const allowed = tabs.filter(([, , roles]) => roles.includes(me.role));
@@ -493,6 +509,7 @@
     }
   });
   window.addEventListener('sb-session-expired', () => {
+    currentAdminRole = '';
     state.controller?.abort(); state.generation++; content?.replaceChildren();
     window.sbOpenAdminTab = null;
     window.sbAdminSidebarTabs = [];

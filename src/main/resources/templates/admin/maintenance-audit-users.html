@@ -5,6 +5,7 @@
 <div th:fragment="maintenanceUsersTabs">
   <!-- Tab 4: Lịch bảo trì & Đơn bị ảnh hưởng -->
   <div id="subtab-maintenance" class="admin-subtab hidden">
+    <div th:fragment="maintenanceOnly">
     <div class="grid gap-3 sm:grid-cols-6 text-sm">
       <label class="sm:col-span-2">Chọn sân bảo trì
         <select id="maintenanceCourt" class="in mt-1">
@@ -30,6 +31,8 @@
     <div id="maintenanceAffected" class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">Chưa có lịch bảo trì được chọn.</div>
     <div class="mt-5"><h3 class="font-bold">Lịch bảo trì đang hoạt động</h3><div id="maintenanceList" class="mt-2 space-y-2 text-sm">Đang tải lịch…</div></div>
   </div>
+
+    </div>
 
   <!-- Tab 5: Khách hàng & Phân quyền -->
   <div id="subtab-users" class="admin-subtab hidden overflow-x-auto">

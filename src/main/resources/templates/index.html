@@ -67,7 +67,7 @@
   <!-- =========================================================================
        1. SIDEBAR TRÁI - DÀNH RIÊNG CHO KHÁCH HÀNG (USER PORTAL)
        ========================================================================= -->
-  <aside class="app-sidebar bg-white border-r border-slate-200 flex flex-col justify-between p-4 shrink-0 lg:overflow-y-auto z-20">
+  <aside class="app-sidebar customer-sidebar bg-white border-r border-slate-200 flex flex-col gap-6 p-4 shrink-0 lg:overflow-y-auto z-20">
     <div class="space-y-5">
       
       <!-- Brand Logo Cúp Xanh lá truyền thống -->
@@ -86,41 +86,38 @@
         <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">
           DANH MỤC ĐẶT SÂN
         </div>
-        <nav id="nav" class="space-y-1"></nav>
+        <nav id="nav" class="space-y-1" aria-label="Điều hướng khách hàng"></nav>
       </div>
     </div>
 
     <!-- Phía dưới Sidebar: Chọn cơ sở + Thẻ thông tin tài khoản + Nút Cổng Quản trị -->
-    <div class="pt-4 border-t border-slate-100 space-y-3">
-      <div>
-        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1">
-          CHỌN CƠ SỞ
-        </div>
+    <div class="sidebar-tools pt-4 border-t border-slate-100 space-y-3">
+      <div class="sidebar-facility">
+        <label for="sidebarFacSelect" class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1">
+          MỞ LỊCH CƠ SỞ
+        </label>
         <select id="sidebarFacSelect" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none hover:border-emerald-500 transition" onchange="selectFacilityForSchedule(this.value)">
           <option value="FAC01">Cơ sở 1 – Tân Phú (7 sân)</option>
           <option value="FAC02">Cơ sở 2 – Tân Bình (3 sân)</option>
         </select>
       </div>
 
-      <!-- Thẻ người dùng đang đăng nhập -->
-      <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between">
-        <div class="flex items-center gap-2 overflow-hidden">
-          <div class="h-8 w-8 rounded-lg bg-emerald-100 text-emerald-700 font-bold text-xs grid place-items-center shrink-0">
-            <span id="userAvatarChar">?</span>
-          </div>
-          <div class="truncate">
-            <div id="currentUserLabel" class="text-xs font-bold text-slate-800 truncate">Chưa đăng nhập</div>
-            <div id="currentUserRoleTag" class="text-[10px] font-medium text-emerald-600">Khách</div>
-          </div>
+      <!-- Bấm thông tin tài khoản để mở hồ sơ hoặc đăng nhập -->
+      <a id="sidebarAccountLink" href="/login" aria-label="Đăng nhập" title="Đăng nhập" class="flex items-center gap-2.5 min-w-0 rounded-lg px-2 py-2 hover:bg-slate-50 transition">
+        <div class="h-8 w-8 rounded-full bg-emerald-100 text-emerald-700 font-bold text-xs grid place-items-center shrink-0">
+          <span id="userAvatarIcon" aria-hidden="true"><i data-lucide="user-round" class="h-4 w-4"></i></span><span id="userAvatarChar" hidden></span>
         </div>
-        <a href="/login" class="text-[11px] font-semibold text-emerald-700 hover:underline shrink-0 ml-1.5">Đổi</a>
-      </div>
+        <div class="min-w-0">
+          <div id="currentUserLabel" class="text-xs font-semibold text-slate-800 truncate">Khách</div>
+          <div id="currentUserRoleTag" class="text-[11px] text-slate-500 truncate">Đăng nhập để đặt sân</div>
+        </div>
+      </a>
 
       <!-- Nút chuyển sang Cổng Quản trị -->
-      <a href="/admin" class="flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-emerald-700 p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 transition group">
+      <a id="sidebarAdminLink" href="/admin" hidden class="flex items-center justify-between rounded-lg px-2 py-2 text-xs font-medium text-slate-500 hover:text-emerald-700 hover:bg-slate-50 transition group">
         <span class="flex items-center gap-2">
           <i data-lucide="shield-check" class="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-600"></i>
-          <span>Cổng Quản trị (Admin)</span>
+          <span>Quản lý sân</span>
         </span>
         <i data-lucide="arrow-right" class="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-600"></i>
       </a>

@@ -19,7 +19,7 @@
   const loadErrorMsgNode = document.getElementById('b-profile-load-error-msg');
   const sportsGrid = document.getElementById('b-profile-sports');
   const sportsCountNode = document.getElementById('b-profile-sports-count');
-  const avatarNode = document.getElementById('b-profile-avatar');
+  const avatarNode = document.getElementById('b-profile-avatar-char');
   const reloadBtn = document.getElementById('b-profile-reload');
   const retryBtn = document.getElementById('b-profile-retry');
   const revertBtn = document.getElementById('b-profile-revert');
@@ -113,10 +113,22 @@
     const name = me?.fullName || '';
     const initial = name ? name.trim().charAt(0).toUpperCase() : '?';
     const roleText = me ? roleLabel(me.role) : 'Khách';
-    SB.text(document.getElementById('currentUserLabel'), name || 'Chưa đăng nhập');
-    SB.text(document.getElementById('currentUserRoleTag'), roleText);
-    SB.text(document.getElementById('userAvatarChar'), initial);
-    SB.text(avatarNode, initial);
+    SB.text(document.getElementById('currentUserLabel'), me ? (name || 'Tài khoản') : 'Khách');
+    SB.text(document.getElementById('currentUserRoleTag'), me ? roleText : 'Đăng nhập để đặt sân');
+    SB.text(document.getElementById('userAvatarChar'), me ? initial : '');
+    document.getElementById('userAvatarChar')?.toggleAttribute('hidden', !me);
+    document.getElementById('userAvatarIcon')?.toggleAttribute('hidden', Boolean(me));
+    const accountLink = document.getElementById('sidebarAccountLink');
+    if (accountLink) {
+      accountLink.setAttribute('aria-label', me ? 'Xem hồ sơ cá nhân' : 'Đăng nhập');
+      accountLink.setAttribute('title', me ? 'Xem hồ sơ cá nhân' : 'Đăng nhập');
+      accountLink.setAttribute('href', me ? '#auth' : '/login');
+    }
+    const canManage = Boolean(me && ['ADMIN', 'OWNER', 'STAFF'].includes(me.role));
+    document.getElementById('sidebarAdminLink')?.toggleAttribute('hidden', !canManage);
+    SB.text(avatarNode, me ? initial : '');
+    avatarNode?.toggleAttribute('hidden', !me);
+    document.getElementById('b-profile-avatar-icon')?.toggleAttribute('hidden', Boolean(me));
     SB.text(document.getElementById('b-account-status'), me ? `${me.fullName} · ${roleText}` : 'Đăng nhập để xem hồ sơ của bạn.');
     document.getElementById('b-account-bar')?.toggleAttribute('hidden', !me);
     document.getElementById('b-logout')?.toggleAttribute('hidden', !me);

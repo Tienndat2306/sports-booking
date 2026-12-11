@@ -185,3 +185,27 @@ body[data-view="admin"] .app-main > main { padding-top:1.5rem; }
 body[data-view="auth"] [data-profile-overview] { display:none; }
 body[data-view="auth"] .app-main > header { display:none; }
 body[data-view="auth"] .app-main > main { padding-top:1.5rem; }
+
+/* Footer tài khoản gọn; chỉ chọn cơ sở ở trang liên quan. */
+.customer-sidebar { justify-content:flex-start; }
+.customer-sidebar [hidden] { display:none !important; }
+.customer-sidebar .sidebar-tools { flex-shrink:0; }
+.customer-sidebar a:focus-visible,
+.customer-sidebar select:focus-visible { outline:2px solid #059669; outline-offset:3px; }
+body[data-view="auth"] .customer-sidebar .sidebar-facility { display:none; }
+@media (max-width:1023px) {
+  .customer-sidebar #nav { display:flex; flex-wrap:wrap; gap:.375rem; }
+  .customer-sidebar #nav a { flex:1 1 10rem; }
+  .customer-sidebar .sidebar-tools { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; }
+  .customer-sidebar .sidebar-tools > * { flex:1 1 14rem; margin-top:0; min-width:0; }
+}
+/* Footer quản trị gọn, tài khoản và đăng xuất cùng hàng. */
+.admin-sidebar { justify-content:flex-start; }
+.admin-sidebar [hidden] { display:none !important; }
+.admin-sidebar .sidebar-tools { flex-shrink:0; }
+.admin-sidebar a:focus-visible,
+.admin-sidebar button:focus-visible { outline:2px solid #059669; outline-offset:3px; }
+@media (min-width:1024px) {
+  .admin-sidebar .sidebar-tools,
+  .customer-sidebar .sidebar-tools { margin-top:auto; }
+}

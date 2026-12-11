@@ -79,6 +79,8 @@ function route() {
 
   document.querySelectorAll('#nav a').forEach(a => {
     const isActive = a.dataset.p === h || (h === 'checkout' && a.dataset.p === 'schedule');
+    if (isActive) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
     a.classList.toggle('bg-emerald-600', isActive);
     a.classList.toggle('text-white', isActive);
     a.classList.toggle('shadow-sm', isActive);

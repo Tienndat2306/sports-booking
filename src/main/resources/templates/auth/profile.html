@@ -4,7 +4,7 @@
   <!-- Phần đầu Card -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
     <div class="flex items-center gap-3.5 min-w-0">
-      <div id="b-profile-avatar" class="h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#047857] font-bold text-lg grid place-items-center shrink-0">?</div>
+      <div id="b-profile-avatar" class="h-12 w-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#047857] font-bold text-lg grid place-items-center shrink-0"><span id="b-profile-avatar-icon" aria-hidden="true"><i data-lucide="user-round" class="h-6 w-6"></i></span><span id="b-profile-avatar-char" hidden></span></div>
       <div class="min-w-0 space-y-0.5">
         <h2 class="text-lg sm:text-xl font-bold text-[#0f172a] tracking-tight truncate">Hồ sơ cá nhân &amp; Trình độ</h2>
         <p class="text-xs sm:text-sm text-slate-500">Cập nhật họ tên, số điện thoại và các môn thể thao bạn tham gia.</p>
@@ -46,12 +46,12 @@
     </div>
     <div class="space-y-1.5 max-w-md mx-auto">
       <h3 class="text-base sm:text-lg font-bold text-[#0f172a]">Bạn chưa đăng nhập</h3>
-      <p class="text-xs sm:text-sm text-slate-600">Vui lòng đăng nhập bằng tài khoản Google để xem và cập nhật hồ sơ cá nhân, môn yêu thích và trình độ chơi thể thao.</p>
+      <p class="text-xs sm:text-sm text-slate-600">Đăng nhập bằng email, tên tài khoản hoặc Google để xem và cập nhật hồ sơ cá nhân, môn yêu thích và trình độ chơi thể thao.</p>
     </div>
     <div class="pt-1 flex justify-center">
       <a href="/login" class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition">
         <i data-lucide="log-in" class="h-4 w-4"></i>
-        <span>Đăng nhập bằng Google</span>
+        <span>Đăng nhập</span>
       </a>
     </div>
   </div>

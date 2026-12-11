@@ -111,6 +111,8 @@ function routeAdmin() {
       const subItems = Array.isArray(group?.items) ? group.items : [a.dataset.btab];
       isActive = h === 'admin' && subItems.includes(window.sbActiveAdminTab);
     }
+    if (isActive) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
     a.classList.toggle('bg-emerald-600', isActive);
     a.classList.toggle('text-white', isActive);
     a.classList.toggle('shadow-sm', isActive);
