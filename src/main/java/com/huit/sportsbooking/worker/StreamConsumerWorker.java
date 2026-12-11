@@ -111,6 +111,7 @@ public class StreamConsumerWorker {
         }
     }
 
+    @SuppressWarnings("unchecked")
     private List<MapRecord<String,Object,Object>> readPendingOrNew(String group,String consumerName) {
         Consumer consumerRef=Consumer.from(group,consumerName);
         List<MapRecord<String,Object,Object>> pending=redis.opsForStream().read(consumerRef,

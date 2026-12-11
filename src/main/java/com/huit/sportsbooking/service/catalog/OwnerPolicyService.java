@@ -9,7 +9,6 @@ import com.huit.sportsbooking.repository.mongo.PolicyMongoRepository;
 import com.huit.sportsbooking.service.account.AuditService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.*;
 import org.springframework.stereotype.Service;

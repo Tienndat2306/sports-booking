@@ -3,14 +3,11 @@ spring:
     name: sportsbooking
 
   # 1. MongoDB (Replica set 1 nút để hỗ trợ Transaction)
-  # Khai báo cả spring.mongodb (Spring Boot 4.x) và spring.data.mongodb để tương thích hoàn toàn
   mongodb:
     uri: ${MONGO_URI:mongodb://localhost:27018/sports_booking?replicaSet=rs0&directConnection=true}
     database: sports_booking
   data:
     mongodb:
-      uri: ${MONGO_URI:mongodb://localhost:27018/sports_booking?replicaSet=rs0&directConnection=true}
-      database: sports_booking
       auto-index-creation: false
 
     # 4. Redis (Hold slots, Cache, Rate limit, Streams)

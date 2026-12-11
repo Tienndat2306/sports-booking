@@ -21,7 +21,7 @@ class FacilityCacheInvalidatorTest {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         Cursor<String> schedules = cursor(List.of("sb:cache:sched:FAC01:2026-11-26"));
         Cursor<String> prices = cursor(List.of("sb:cache:price:FAC01:BADMINTON:WEEKDAY"));
-        when(redis.scan(any(ScanOptions.class))).thenReturn(schedules, prices);
+        when(redis.scan(any(ScanOptions.class))).thenReturn(schedules).thenReturn(prices);
         List<String> deleted = new ArrayList<>();
         when(redis.delete(anyCollection())).thenAnswer(call -> {
             java.util.Collection<String> argument = call.getArgument(0);

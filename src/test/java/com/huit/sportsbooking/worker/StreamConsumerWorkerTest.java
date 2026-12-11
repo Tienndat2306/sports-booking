@@ -46,6 +46,12 @@ class StreamConsumerWorkerTest {
         worker = new StreamConsumerWorker(redis, idempotency, stats, players);
     }
 
+    @SuppressWarnings("unchecked")
+    private void stubStreamRead(List<MapRecord<String, Object, Object>> records) {
+        when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
+                .thenReturn(records);
+    }
+
     @Test
     void consumeStatsUpdatesCassandraCountersAndRedisRankingWithIdempotency() {
         MapRecord<String, Object, Object> record = MapRecord.create(
@@ -62,8 +68,7 @@ class StreamConsumerWorkerTest {
                 )
         ).withId(RecordId.of("1-0"));
 
-        when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-                .thenReturn(List.of(record));
+        stubStreamRead(List.of(record));
         when(idempotency.tryAcquireIdempotency("evt", "EVT-1", 604800)).thenReturn(true);
 
         worker.consumeStats();
@@ -88,8 +93,7 @@ class StreamConsumerWorkerTest {
                 )
         ).withId(RecordId.of("2-0"));
 
-        when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-                .thenReturn(List.of(record));
+        stubStreamRead(List.of(record));
         when(idempotency.tryAcquireIdempotency("evt-neo4j", "EVT-USER-1", 604800)).thenReturn(true);
 
         worker.consumeNeo4j();
@@ -116,8 +120,7 @@ class StreamConsumerWorkerTest {
                 )
         ).withId(RecordId.of("3-0"));
 
-        when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-                .thenReturn(List.of(record));
+        stubStreamRead(List.of(record));
         when(idempotency.tryAcquireIdempotency("evt-neo4j", "EVT-BK-1", 604800)).thenReturn(true);
 
         worker.consumeNeo4j();

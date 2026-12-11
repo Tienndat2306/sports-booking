@@ -70,7 +70,7 @@ class MemberBIntegrationIT {
         JsonNode me = request("PUT", "/api/v1/me", "CUSTOMER", """
                 {"fullName":"Integration customer","phone":null,"favoriteSports":[],"skillLevels":{}}
                 """, 200).path("data");
-        assertEquals("Integration customer", me.path("fullName").asText());
+        assertEquals("Integration customer", me.path("fullName").asString());
         assertFalse(me.has("authVersion")); assertFalse(me.has("passwordHash"));
         String temporary = createSession(prefix + "CUSTOMER");
         sessions.revoke("Bearer " + temporary);
@@ -85,13 +85,13 @@ class MemberBIntegrationIT {
         facility = request("POST", "/api/v1/owner/facilities", "OWNER", """
                 {"name":"Integration facility","address":{"street":"1 Test","district":"Test","city":"Test"},
                  "longitude":106.6,"latitude":10.8,"hours":{"open":"05:00","close":"22:00","slotMinutes":60},"sports":["%s"],"status":"ACTIVE"}
-                """.formatted(prefix), 200).path("data").path("id").asText();
+                """.formatted(prefix), 200).path("data").path("id").asString();
         assertFalse(facility.isBlank());
         request("GET", "/api/v1/owner/facilities/" + facility, "STAFF", null, 403);
         mongo.updateFirst(Query.query(Criteria.where("_id").is(prefix + "STAFF")), new Update().set("facilityIds", List.of(facility)), "users");
         court = request("POST", "/api/v1/owner/facilities/" + facility + "/courts", "OWNER", """
                 {"sportCode":"%s","name":"Integration court","status":"ACTIVE","maxPlayers":10,"attributes":{"surface":"%s"},"amenities":[]}
-                """.formatted(prefix, prefix), 200).path("data").path("id").asText();
+                """.formatted(prefix, prefix), 200).path("data").path("id").asString();
         request("POST", "/api/v1/owner/facilities/" + facility + "/price-rules", "OWNER", """
                 {"sportCode":"%s","courtId":null,"dayType":"WEEKDAY","band":"OFFPEAK","fromTime":"05:00","toTime":"17:00",
                  "priceVnd":123000,"validFrom":"2020-01-01T00:00:00Z","validTo":null}
@@ -126,13 +126,13 @@ class MemberBIntegrationIT {
         assertEquals(1, request("GET", "/api/v1/staff/customers" + scope + "&keyword=Integration", "STAFF", null, 200).path("data").path("totalElements").asInt());
         request("POST", customerPath + "/notes" + scope, "STAFF", "{\"text\":\"$passwordHash\"}", 200);
         JsonNode notes = request("GET", customerPath + "/notes" + scope, "OWNER", null, 200).path("data");
-        assertEquals("$passwordHash", notes.path("items").get(0).path("text").asText());
+        assertEquals("$passwordHash", notes.path("items").get(0).path("text").asString());
         request("PATCH", customerPath + "/restriction" + scope, "STAFF", "{\"mode\":\"FULL_PREPAY\",\"expectedVersion\":0}", 200);
         request("PATCH", customerPath + "/restriction" + scope, "STAFF", "{\"mode\":\"NONE\",\"expectedVersion\":0}", 409);
         JsonNode bookings = request("GET", "/api/v1/staff/bookings" + scope + "&day=2026-11-30&status=CONFIRMED", "OWNER", null, 200).path("data");
         assertEquals(1, bookings.path("totalElements").asInt());
         assertEquals(123000, bookings.path("items").get(0).path("pricing").path("totalVnd").asLong());
-        assertEquals("Integration customer", bookings.path("items").get(0).path("customerName").asText());
+        assertEquals("Integration customer", bookings.path("items").get(0).path("customerName").asString());
         mongo.updateFirst(Query.query(Criteria.where("_id").is(prefix + "STAFF")), new Update().set("facilityIds", List.of()), "users");
         request("GET", customerPath + scope, "STAFF", null, 403);
     }
@@ -140,13 +140,13 @@ class MemberBIntegrationIT {
         JsonNode first = request("GET", "/api/v1/admin/audit?userId=" + prefix + "OWNER&month=" + YearMonth.from(auditDay) + "&size=1", "ADMIN", null, 200).path("data");
         assertEquals(1, first.path("items").size()); assertTrue(first.path("hasMore").asBoolean());
         JsonNode next = request("GET", "/api/v1/admin/audit?userId=" + prefix + "OWNER&month=" + YearMonth.from(auditDay)
-                + "&size=1&cursor=" + first.path("nextCursor").asText(), "ADMIN", null, 200).path("data");
-        assertNotEquals(first.path("items").get(0).path("eventId").asText(), next.path("items").get(0).path("eventId").asText());
+                + "&size=1&cursor=" + first.path("nextCursor").asString(), "ADMIN", null, 200).path("data");
+        assertNotEquals(first.path("items").get(0).path("eventId").asString(), next.path("items").get(0).path("eventId").asString());
         assertTrue(next.path("items").get(0).path("role").isNull());
         JsonNode byDay = request("GET", "/api/v1/admin/audit?day=" + auditDay + "&type=DATA_CHANGE&size=100", "ADMIN", null, 200).path("data");
-        String eventId = first.path("items").get(0).path("eventId").asText();
-        assertTrue(byDay.path("items").valueStream().anyMatch(row -> eventId.equals(row.path("eventId").asText())));
-        request("GET", "/api/v1/admin/audit?day=" + auditDay + "&type=PAYMENT&cursor=" + first.path("nextCursor").asText(), "ADMIN", null, 400);
+        String eventId = first.path("items").get(0).path("eventId").asString();
+        assertTrue(byDay.path("items").valueStream().anyMatch(row -> eventId.equals(row.path("eventId").asString())));
+        request("GET", "/api/v1/admin/audit?day=" + auditDay + "&type=PAYMENT&cursor=" + first.path("nextCursor").asString(), "ADMIN", null, 400);
     }
     @Test @Order(5) void accountLockUnlockAndRoleChangesInvalidateOldRealSessions() throws Exception {
         String base = "/api/v1/admin/users/" + prefix + "CUSTOMER";
@@ -158,7 +158,7 @@ class MemberBIntegrationIT {
         request("PATCH", base + "/role", "ADMIN", "{\"role\":\"STAFF\"}", 200);
         request("GET", "/api/v1/me", "CUSTOMER", null, 401);
         tokens.put("CUSTOMER", createSession(prefix + "CUSTOMER"));
-        assertEquals("STAFF", request("GET", "/api/v1/me", "CUSTOMER", null, 200).path("data").path("role").asText());
+        assertEquals("STAFF", request("GET", "/api/v1/me", "CUSTOMER", null, 200).path("data").path("role").asString());
     }
     private int concurrentPolicy(String path, int percent) throws Exception {
         var response = client.send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + tokens.get("OWNER"))

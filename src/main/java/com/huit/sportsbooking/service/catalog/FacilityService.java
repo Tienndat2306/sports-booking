@@ -11,13 +11,10 @@ import com.huit.sportsbooking.repository.mongo.CourtMongoRepository;
 import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.NearQuery;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.data.geo.Metrics;
-import org.springframework.data.domain.Sort;
 import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
-import com.huit.sportsbooking.model.mongo.PriceRuleDocument;
 
 import java.util.List;
 import java.util.Map;
