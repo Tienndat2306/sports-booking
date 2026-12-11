@@ -10,7 +10,6 @@ import com.huit.sportsbooking.repository.neo4j.MatchNeo4jRepository;
 import com.huit.sportsbooking.repository.neo4j.PlayerNeo4jRepository;
 import com.huit.sportsbooking.repository.neo4j.CourtNeo4jRepository;
 import com.huit.sportsbooking.repository.neo4j.SportNeo4jRepository;
-import com.huit.sportsbooking.model.neo4j.CourtNode;
 import com.huit.sportsbooking.model.neo4j.SportNode;
 import com.huit.sportsbooking.model.redis.RedisKeys;
 import com.huit.sportsbooking.model.mongo.UserDocument;

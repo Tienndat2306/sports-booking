@@ -87,7 +87,7 @@ class SessionServiceTest {
     }
 
     @Test
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings("unchecked")
     void logoutUsesAtomicRevocationOfTheExactSession() {
         when(redis.execute(any(RedisScript.class), anyList())).thenReturn(1L);
         service.revoke("Bearer " + TOKEN);
