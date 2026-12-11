@@ -146,113 +146,15 @@
           <p id="pageHeaderDesc" class="text-xs text-slate-500 mt-1">Theo dõi tổng số lượt đặt, doanh thu và tỷ lệ sử dụng sân theo khung giờ</p>
         </div>
 
-        <!-- Bộ lọc nhanh trên Header -->
+        <!-- Thanh trạng thái 4 CSDL NoSQL trực tiếp (/api/v1/system/health) -->
         <div data-overview-only class="flex flex-wrap items-center gap-2 text-xs">
-          <!-- Cơ sở -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Cơ sở:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer">
-              <option value="FAC01">Tất cả cơ sở</option>
-              <option value="FAC01">Cơ sở 1 - Tân Phú</option>
-              <option value="FAC02">Cơ sở 2 - Tân Bình</option>
-            </select>
+          <div id="dbHealthBar" class="flex flex-wrap items-center gap-1.5">
+            <span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-slate-500">Đang kiểm tra 4 CSDL…</span>
           </div>
-
-          <!-- Môn thể thao -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Môn:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer">
-              <option>Tất cả môn chơi</option>
-              <option>Bóng đá 5 người</option>
-              <option>Cầu lông</option>
-              <option>Bóng chuyền</option>
-            </select>
-          </div>
-
-          <!-- Thời gian -->
-          <div class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 shadow-sm flex items-center gap-2">
-            <span class="text-slate-400">Thời gian:</span>
-            <select class="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer">
-              <option>Tháng 11/2026</option>
-              <option>30 ngày gần đây</option>
-              <option>Hôm nay</option>
-            </select>
-          </div>
-
-          <!-- Nút Đặt lại -->
-          <button type="button" onclick="location.reload()" class="rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-1.5 font-semibold transition cursor-pointer">
-            Đặt lại
+          <button type="button" onclick="loadSystemHealth()" class="rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:text-emerald-700 text-slate-600 px-3 py-1 font-semibold transition cursor-pointer">
+            Làm mới
           </button>
         </div>
-      </div>
-
-      <!-- =========================================================================
-           HÀNG 6 THẺ KPI TỔNG QUAN (Chuẩn cấu trúc overview_dashboard.png)
-           ========================================================================= -->
-      <div data-overview-only class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mt-5">
-        
-        <!-- Thẻ 1: Tổng lượt đặt -->
-        <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Tổng lượt đặt</span>
-            <span class="h-2 w-2 rounded-full bg-slate-300"></span>
-          </div>
-          <div class="text-2xl font-bold text-slate-900 tracking-tight">225,659</div>
-          <div class="text-[11px] text-slate-400">Lượt đặt thành công</div>
-        </div>
-
-        <!-- Thẻ 2: Điểm đánh giá -->
-        <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Điểm sao trung bình</span>
-            <i data-lucide="star" class="h-3.5 w-3.5 text-amber-500 fill-amber-500"></i>
-          </div>
-          <div class="text-2xl font-bold text-amber-500 tracking-tight">
-            4.78 <span class="text-xs font-normal text-slate-400">/ 5.0</span>
-          </div>
-          <div class="text-[11px] text-slate-400">Trên 10 sân thể thao</div>
-        </div>
-
-        <!-- Thẻ 3: Tỷ lệ lấp đầy giờ cao điểm -->
-        <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Tỷ lệ giờ cao điểm</span>
-            <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-          </div>
-          <div class="text-2xl font-bold text-emerald-600 tracking-tight">81.59%</div>
-          <div class="text-[11px] text-emerald-700 font-medium">Khung giờ 17:00 – 21:00</div>
-        </div>
-
-        <!-- Thẻ 4: Kèo ghép đang chờ -->
-        <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Ghép kèo đang mở</span>
-            <span class="h-2 w-2 rounded-full bg-amber-400"></span>
-          </div>
-          <div class="text-2xl font-bold text-amber-500 tracking-tight">18 kèo</div>
-          <div class="text-[11px] text-slate-400">Đang tìm thêm bạn chơi</div>
-        </div>
-
-        <!-- Thẻ 5: Tỷ lệ khách không đến -->
-        <div class="card p-4 bg-white border border-slate-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Tỷ lệ vắng mặt</span>
-            <span class="h-2 w-2 rounded-full bg-rose-400"></span>
-          </div>
-          <div class="text-2xl font-bold text-slate-700 tracking-tight">2.66%</div>
-          <div class="text-[11px] text-slate-400">Khách không đến (No-Show)</div>
-        </div>
-
-        <!-- Thẻ 6: Sân bảo trì -->
-        <div class="card p-4 bg-white border border-rose-200 space-y-1 shadow-sm">
-          <div class="flex items-center justify-between text-xs text-slate-700 font-semibold">
-            <span>Sân bảo trì</span>
-            <span class="tag bg-rose-50 text-rose-600 text-[10px] py-0 px-2 font-bold">Lưu ý</span>
-          </div>
-          <div class="text-2xl font-bold text-rose-600 tracking-tight">1 sân</div>
-          <div class="text-[11px] text-rose-600 font-medium truncate">FAC01-BM-02 (Cầu lông)</div>
-        </div>
-
       </div>
     </header>
 
@@ -289,6 +191,7 @@
     loadStaffBookings();
     document.getElementById('sidebarFacSelect')?.addEventListener('change', loadStaffBookings);
     renderAnalyticsCharts();
+    loadSystemHealth();
     loadAnalyticsFromApi();
     window.setInterval(() => {
       const activeTab = (location.hash.slice(1) || window.INITIAL_TAB || 'dash') === 'dash';

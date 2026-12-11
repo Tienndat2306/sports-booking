@@ -283,6 +283,32 @@ async function resolveMaintenance(bookingId, resolution) {
   const body = await res.json(); if (!res.ok || !body.success) alert(body.message || 'Không thể xử lý đơn bị ảnh hưởng'); else { alert('Đã xử lý đơn đặt theo phương án đã chọn.'); const item = body.data.affectedBookings?.find(x => x.bookingId === bookingId); if (item) renderAffectedBookings(body.data.affectedBookings); }
 }
 
+async function loadSystemHealth() {
+  const bar = $('#dbHealthBar');
+  if (!bar) return;
+  try {
+    const res = await fetch('/api/v1/system/health', { cache: 'no-store' });
+    const body = await res.json();
+    const data = body?.data || {};
+    const items = [
+      ['mongodb', 'MongoDB'],
+      ['cassandra', 'Cassandra'],
+      ['neo4j', 'Neo4j'],
+      ['redis', 'Redis']
+    ];
+    bar.innerHTML = items.map(([key, label]) => {
+      const up = String(data[key]?.status || '').toUpperCase() === 'UP';
+      const tone = up
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+        : 'border-rose-200 bg-rose-50 text-rose-700';
+      const dot = up ? 'bg-emerald-500' : 'bg-rose-500';
+      return `<span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${tone}"><span class="h-1.5 w-1.5 rounded-full ${dot}"></span>${label}: ${up ? 'UP' : 'DOWN'}</span>`;
+    }).join('');
+  } catch {
+    bar.innerHTML = '<span class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700">Không kết nối được API sức khỏe hệ thống</span>';
+  }
+}
+
 let analyticsRequestActive = false;
 async function loadAnalyticsFromApi() {
   if (analyticsRequestActive) return;
@@ -305,7 +331,12 @@ async function loadAnalyticsFromApi() {
     const refunds = revenues.reduce((s, x) => s + (x.refundVnd || 0), 0);
     const count = revenues.reduce((s, x) => s + (x.bookingCount || 0), 0);
     const booked = usage.reduce((s, x) => s + (x.bookedSlots || 0), 0);
-    if ($('#kpi')) $('#kpi').innerHTML = [['Tổng doanh thu', `${total.toLocaleString('vi-VN')}đ`, 'Cassandra revenue_daily'], ['Tổng hoàn tiền', `${refunds.toLocaleString('vi-VN')}đ`, 'Cassandra revenue_daily'], ['Tổng số đơn đặt', `${count} đơn`, 'Cassandra revenue_daily'], ['Khung giờ đã đặt', `${booked} khung`, 'Cassandra usage_by_hour']].map(k => `<div class="card"><div class="text-xs text-slate-500">${k[0]}</div><div class="mt-1 text-2xl font-bold">${k[1]}</div><div class="mt-1 text-xs text-emerald-700">${k[2]}</div></div>`).join('');
+    if ($('#kpi')) $('#kpi').innerHTML = [['Tổng doanh thu', `${total.toLocaleString('vi-VN')}đ`, 'Doanh thu ghi nhận trong tháng'], ['Tổng hoàn tiền', `${refunds.toLocaleString('vi-VN')}đ`, 'Hoàn cọc khi hủy đơn'], ['Tổng số đơn đặt', `${count} đơn`, 'Đơn đã xác nhận'], ['Khung giờ đã đặt', `${booked} khung`, 'Tổng lượt sử dụng theo giờ']].map(k => `<div class="card"><div class="text-xs text-slate-500">${k[0]}</div><div class="mt-1 text-2xl font-bold">${k[1]}</div><div class="mt-1 text-xs text-emerald-700">${k[2]}</div></div>`).join('');
+    if ($('#revAxis')) {
+      const mm = (month.split('-')[1] || '').padStart(2, '0');
+      const suffix = mm ? `/${mm}` : '';
+      $('#revAxis').innerHTML = ['01', '10', '20', '30'].map(d => `<span>${d}${suffix}</span>`).join('');
+    }
     if ($('#rev')) {
       const days = new Map(); revenues.forEach(x => days.set(String(x.day), (days.get(String(x.day)) || 0) + (x.revenueVnd || 0)));
       const values = [...days.values()], max = Math.max(1, ...values);

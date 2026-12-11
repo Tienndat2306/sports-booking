@@ -29,7 +29,7 @@
         <span class="text-xs text-slate-400">Đơn vị: VNĐ</span>
       </div>
       <div class="mt-4 flex h-40 items-end gap-1.5" id="rev"></div>
-      <div class="mt-2 flex justify-between text-xs text-slate-400"><span>01/11</span><span>10/11</span><span>20/11</span><span>30/11</span></div>
+      <div class="mt-2 flex justify-between text-xs text-slate-400" id="revAxis"><span>01</span><span>10</span><span>20</span><span>30</span></div>
     </div>
     <div class="card">
       <div class="flex items-center justify-between">
@@ -41,41 +41,15 @@
     </div>
   </div>
 
-  <!-- Bảng Nhật ký kiểm toán -->
-  <div class="card mt-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h3 class="font-bold text-slate-800">Nhật ký hoạt động hệ thống</h3>
-        <p class="text-xs text-slate-500">Ghi nhận lịch sử thao tác đặt sân, thanh toán và đổi lịch</p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <input type="date" class="in !w-auto" value="2026-11-17">
-        <select id="auditTypeFilter" class="in !w-auto" onchange="renderAuditLogs()">
-          <option value="ALL">Tất cả loại sự kiện</option>
-          <option value="BOOKING_CREATE">Đặt sân mới</option>
-          <option value="PAYMENT">Thanh toán cọc</option>
-          <option value="BOOKING_CANCEL">Hủy đặt sân</option>
-          <option value="DATA_CHANGE">Thay đổi dữ liệu</option>
-          <option value="LOGIN">Đăng nhập</option>
-        </select>
-      </div>
+  <!-- Liên kết nhanh tới tab Nhật ký kiểm toán thật -->
+  <div class="card mt-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 class="font-bold text-slate-800">Nhật ký kiểm toán hệ thống</h3>
+      <p class="text-xs text-slate-500">Tra cứu toàn bộ thao tác đăng nhập, đặt sân, thanh toán và thay đổi dữ liệu theo thời gian thực</p>
     </div>
-    <div class="mt-4 overflow-x-auto">
-      <table class="w-full">
-        <thead>
-          <tr>
-            <th>Thời gian (timeuuid)</th>
-            <th>Loại sự kiện</th>
-            <th>Người thực hiện</th>
-            <th>Vai trò</th>
-            <th>Đối tượng</th>
-            <th>Chi tiết thao tác</th>
-            <th>IP</th>
-          </tr>
-        </thead>
-        <tbody id="auditRows"></tbody>
-      </table>
-    </div>
+    <button type="button" class="btn2 text-xs" onclick="go('admin'); if (typeof window.sbOpenAdminTab === 'function') window.sbOpenAdminTab('audit');">
+      Mở Nhật ký kiểm toán →
+    </button>
   </div>
 </section>
 </body>
