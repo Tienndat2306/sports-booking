@@ -4,8 +4,8 @@
 <!-- [Module 2] Xem Lịch Trống, Giữ Chỗ Tạm 5 Phút & Danh Sách Chờ (UC09, UC10, UC13, UC19) -->
 <section th:fragment="facilityScheduleSection" id="schedule" class="scr">
   <div class="flex flex-wrap items-start justify-between gap-3">
-    <div>
-      <div class="flex items-center gap-2">
+    <div class="w-full min-w-0">
+      <div class="flex w-full items-center gap-2">
         <select id="schedFacSelect" class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-lg font-bold outline-none" onchange="changeScheduleFacility(this.value)">
           <option value="FAC01">FAC01 – Tổ hợp Thể thao HUIT Cơ sở 1 (Tân Phú)</option>
           <option value="FAC02">FAC02 – Cụm Sân Bóng Đá HUIT Cơ sở 2 (Tân Bình)</option>
@@ -24,7 +24,7 @@
       <div class="flex flex-wrap gap-2" id="schedSportTabs"></div>
       <div class="flex flex-wrap items-center gap-2">
         <span id="schedWeekLabel" class="text-xs font-semibold text-slate-500"></span>
-        <div class="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 shadow-sm">
+        <div class="schedule-date-control flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 shadow-sm">
           <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tuần trước" onclick="shiftScheduleWeek(-7)">‹ Tuần trước</button>
           <input id="schedDatePicker" type="date" class="border-x border-slate-100 bg-transparent px-2 text-xs font-semibold text-slate-800 outline-none cursor-pointer" onchange="selectScheduleDay(this.value)">
           <button type="button" class="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100" title="Tuần sau" onclick="shiftScheduleWeek(7)">Tuần sau ›</button>
@@ -68,23 +68,10 @@
   <div class="card mt-6">
     <div class="flex items-center justify-between">
       <h3 class="font-bold text-slate-800">Đánh giá từ người chơi</h3>
-      <span class="tag bg-amber-50 text-amber-700">★ 4.8 / 5.0</span>
+      <span id="scheduleReviewSummary" class="tag bg-amber-50 text-amber-700">Đang tải đánh giá…</span>
     </div>
-    <div class="mt-3 grid gap-3 md:grid-cols-2 text-sm">
-      <div class="rounded-xl border border-slate-100 bg-slate-50 p-3">
-        <div class="flex items-center justify-between">
-          <b>Nguyễn Văn An · <span class="text-emerald-700">FAC01-FB-01</span></b>
-          <span class="text-amber-500 font-bold">★★★★★</span>
-        </div>
-        <p class="mt-1 text-slate-600 text-xs">Mặt cỏ nhân tạo mới, đèn sáng và có chỗ đậu xe rộng rãi. (2026-11-17)</p>
-      </div>
-      <div class="rounded-xl border border-slate-100 bg-slate-50 p-3">
-        <div class="flex items-center justify-between">
-          <b>Trần Thị Bình · <span class="text-emerald-700">FAC01-BM-01</span></b>
-          <span class="text-amber-500 font-bold">★★★★★</span>
-        </div>
-        <p class="mt-1 text-slate-600 text-xs">Sân cầu lông thảm PVC chuẩn, máy lạnh mát, có cho thuê vợt tại quầy. (2026-11-15)</p>
-      </div>
+    <div id="scheduleReviewList" class="mt-3 grid gap-3 md:grid-cols-2 text-sm">
+      <p class="text-sm text-slate-500">Đang tải đánh giá…</p>
     </div>
   </div>
 </section>

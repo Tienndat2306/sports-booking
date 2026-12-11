@@ -282,9 +282,18 @@
   <script th:src="@{/js/module2-booking-schedule.js}"></script>
   <script th:src="@{/js/module4-staff-analytics-audit.js}"></script>
   <script>
-    renderStaffTable();
+    const monthInput = document.getElementById('statsMonth');
+    if (monthInput && !monthInput.value) monthInput.value = new Date().toISOString().slice(0, 7);
+    const maintenanceDate = document.getElementById('maintenanceDay');
+    if (maintenanceDate && !maintenanceDate.value) { const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1); maintenanceDate.value = tomorrow.toISOString().slice(0, 10); }
+    loadStaffBookings();
+    document.getElementById('sidebarFacSelect')?.addEventListener('change', loadStaffBookings);
     renderAnalyticsCharts();
-
+    loadAnalyticsFromApi();
+    window.setInterval(() => {
+      const activeTab = (location.hash.slice(1) || window.INITIAL_TAB || 'dash') === 'dash';
+      if (activeTab && document.visibilityState === 'visible') loadAnalyticsFromApi();
+    }, 2000);
     renderAdminNav();
     lucide.createIcons();
   </script>

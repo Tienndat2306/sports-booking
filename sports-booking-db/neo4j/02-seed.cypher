@@ -92,4 +92,8 @@ SET m.title = 'Giao lưu bóng đá 5v5 tối thứ Sáu (Cần thêm 3 bạn)',
 MERGE (a)-[:CREATED {at: datetime('2026-11-16T09:10:00Z')}]->(m)
 MERGE (b)-[:JOINED {status: 'ACCEPTED', at: datetime('2026-11-16T10:00:00Z')}]->(m)
 MERGE (m)-[:OF_SPORT]->(fb)
-MERGE (m)-[:AT]->(ct1);
+MERGE (m)-[:AT_COURT]->(ct1)
+WITH m
+OPTIONAL MATCH (m)-[legacy:AT]->()
+WITH collect(legacy) AS legacyEdges
+FOREACH (legacy IN legacyEdges | DELETE legacy);

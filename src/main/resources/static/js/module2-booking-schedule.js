@@ -150,6 +150,54 @@ function changeScheduleFacility(facId) {
   renderScheduleSportTabs();
   connectScheduleSse(facId);
   loadFacilitySchedules();
+  loadScheduleReviews();
+}
+
+async function loadScheduleReviews() {
+  const list = $('#scheduleReviewList');
+  const summary = $('#scheduleReviewSummary');
+  if (!list || !summary) return;
+  list.innerHTML = '<p class="text-sm text-slate-500">Đang tải đánh giá…</p>';
+  const courts = allCourts.filter(court => court.fac === schedFac);
+  try {
+    const responses = await Promise.all(courts.map(async court => {
+      const response = await fetch(`/api/v1/courts/${encodeURIComponent(court.id)}/reviews`);
+      const body = await response.json();
+      if (!response.ok || !body.success || !Array.isArray(body.data)) return [];
+      return body.data.map(review => ({ ...review, courtId: review.courtId || court.id }));
+    }));
+    const reviews = responses.flat().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const average = reviews.length
+      ? reviews.reduce((total, review) => total + Number(review.rating || 0), 0) / reviews.length
+      : 0;
+    summary.textContent = `★ ${average.toFixed(1)} / 5.0 · ${reviews.length} đánh giá`;
+    if (!reviews.length) {
+      list.innerHTML = '<p class="text-sm text-slate-500">Chưa có đánh giá nào cho các sân tại cơ sở này.</p>';
+      return;
+    }
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+    list.innerHTML = reviews.map(review => {
+      const rating = Math.max(0, Math.min(5, Number(review.rating) || 0));
+      const date = review.createdAt ? new Date(review.createdAt).toLocaleDateString('vi-VN') : '';
+      const reviewer = review.userId && review.userId === localStorage.getItem('sb_user_id')
+        ? 'Bạn'
+        : (review.userId || 'Người chơi');
+      return `<article class="rounded-xl border border-slate-100 bg-slate-50 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <b>${escapeHtml(reviewer)} · <span class="text-emerald-700">${escapeHtml(review.courtId)}</span></b>
+          <span class="text-amber-500 font-bold">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>
+        </div>
+        <p class="mt-1 whitespace-pre-wrap text-xs text-slate-600">${escapeHtml(review.comment || 'Không có nhận xét.')}</p>
+        <div class="mt-1 text-right text-xs text-slate-400">${escapeHtml(date)}</div>
+      </article>`;
+    }).join('');
+  } catch (err) {
+    summary.textContent = 'Không tải được đánh giá';
+    list.innerHTML = '<p class="text-sm text-rose-600">Không thể kết nối để tải đánh giá sân. Hãy thử tải lại trang.</p>';
+    console.warn('Không thể tải đánh giá cơ sở:', err.message);
+  }
 }
 
 function renderScheduleSportTabs() {
@@ -293,6 +341,10 @@ function connectScheduleSse(facilityId) {
     scheduleEventSource.addEventListener('schedule-update', ev => {
       try {
         const msg = JSON.parse(ev.data);
+        if (['MAINTENANCE_LOCKED', 'MAINTENANCE_CANCELED', 'MAINTENANCE_COMPLETED'].includes(msg.type)) {
+          loadFacilitySchedules();
+          return;
+        }
         if (msg.bookingDate && msg.bookingDate !== schedDay) return;
         if (!msg.courtId || !Array.isArray(msg.slotStarts)) return;
 
@@ -336,6 +388,12 @@ function connectUserNotificationSse() {
         console.warn('Lỗi parse sự kiện SSE waitlist:', e);
       }
     });
+    ['maintenance-affected', 'match-joined'].forEach(eventName => userEventSource.addEventListener(eventName, ev => {
+      try {
+        const msg = JSON.parse(ev.data);
+        alert(`🔔 ${msg.title || (eventName === 'match-joined' ? 'Có người vừa tham gia kèo của bạn.' : 'Đơn đặt của bạn bị ảnh hưởng bởi lịch bảo trì.')}`);
+      } catch (e) { console.warn(`Lỗi parse sự kiện SSE ${eventName}:`, e); }
+    }));
   } catch (err) {
     console.warn('Không thể kết nối SSE thông báo người dùng:', err.message);
   }
@@ -611,7 +669,7 @@ async function cancelHoldAndBack() {
 }
 
 let myBookingsData = [
-  { id: '01JB0001', code: 'BK-20261120-0001', court: 'FAC01-FB-01 · Sân bóng đá 1', date: '2026-11-20', slots: '18:00, 19:00', total: '700.000đ', paid: '210.000đ', status: 'CONFIRMED' }
+  { id: '01JB0001', code: 'BK-20261120-0001', courtId: 'FAC01-FB-01', court: 'FAC01-FB-01 · Sân bóng đá 1', date: '2026-11-20', slots: '18:00, 19:00', total: '700.000đ', paid: '210.000đ', status: 'CONFIRMED' }
 ];
 
 async function loadMyBookings(filter = 'ALL') {
@@ -619,16 +677,34 @@ async function loadMyBookings(filter = 'ALL') {
     const res = await fetch('/api/v1/bookings/me', { headers: getBookingHeaders() });
     if (res.ok) {
       const body = await res.json();
-      if (body.success && Array.isArray(body.data) && body.data.length > 0) {
+      if (body.success && Array.isArray(body.data)) {
         myBookingsData = body.data.map(b => ({
           id: b.id,
           code: b.code,
+          courtId: b.courtId,
           court: `${b.courtId} (${b.sportCode || ''})`,
           date: b.bookingDate,
           slots: Array.isArray(b.slotStarts) ? b.slotStarts.join(', ') : '',
           total: (b.totalVnd || 0).toLocaleString('vi-VN') + 'đ',
           paid: `Đã thanh toán: ${(b.paidVnd || 0).toLocaleString('vi-VN')}đ (Còn thiếu: ${(b.remainingVnd || 0).toLocaleString('vi-VN')}đ)`,
-          status: b.status
+          status: b.status,
+          review: null
+        }));
+        const completed = myBookingsData.filter(b => b.status === 'COMPLETED' && b.courtId);
+        const courtIds = [...new Set(completed.map(b => b.courtId))];
+        await Promise.all(courtIds.map(async courtId => {
+          try {
+            const response = await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
+            const result = await response.json();
+            if (response.ok && result.success && Array.isArray(result.data)) {
+              result.data.forEach(review => {
+                const booking = completed.find(item => item.id === review.bookingId);
+                if (booking) booking.review = review;
+              });
+            }
+          } catch (err) {
+            console.warn(`Không thể tải đánh giá sân ${courtId}:`, err.message);
+          }
         }));
       }
     }
@@ -720,11 +796,30 @@ function renderMyBookings(filter = 'ALL') {
           <button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="cancelMyBooking('${b.id}')">Hủy đơn</button>
         ` : ''}
         ${b.status === 'COMPLETED' ? `
-          <button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.code}')">★ Đánh giá sân</button>
+          ${b.review
+            ? `<button class="btn2 !py-1.5 text-xs" onclick="showSavedReview('${b.id}')">★ Xem đánh giá (${b.review.rating}/5)</button>`
+            : `<button class="btn2 !py-1.5 text-xs" onclick="showReviewPrompt('${b.id}','${b.code}','${b.courtId}')">★ Đánh giá sân</button>`}
         ` : ''}
       </div>
     </div>
   `).join('');
+}
+
+function showSavedReview(bookingId) {
+  const booking = myBookingsData.find(item => item.id === bookingId);
+  if (!booking?.review) return;
+  const review = booking.review;
+  const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+  $('#eventModalTitle').textContent = `Đánh giá sân – Đơn ${booking.code}`;
+  $('#eventModalBody').innerHTML = `
+    <div class="rounded-xl bg-slate-50 p-4 space-y-2">
+      <div class="font-bold text-amber-500">${'★'.repeat(Math.max(0, Math.min(5, Number(review.rating) || 0)))}${'☆'.repeat(5 - Math.max(0, Math.min(5, Number(review.rating) || 0)))} <span class="text-slate-700">${escapeHtml(review.rating)}/5</span></div>
+      <p class="text-sm text-slate-700 whitespace-pre-wrap">${escapeHtml(review.comment || 'Không có nhận xét.')}</p>
+      <div class="text-xs text-slate-500">${escapeHtml(review.createdAt ? new Date(review.createdAt).toLocaleString('vi-VN') : '')}</div>
+    </div>`;
+  openModal('eventModal');
 }
 
 function filterMyBookings(st, el) {
@@ -736,17 +831,39 @@ function showBookingTimeline(code) {
   $('#eventModalTitle').textContent = `Chi tiết lịch sử – Đơn ${code}`;
   $('#eventModalBody').innerHTML = `
     <div class="rounded-xl bg-slate-50 p-3 space-y-2 text-xs">
-      <div class="font-bold text-slate-700">Tiến trình xử lý đơn đặt (Cassandra booking_events_by_booking):</div>
-      <div>• Tạo yêu cầu giữ chỗ 5 phút thành công (Redis hold_slots.lua)</div>
-      <div>• Xác nhận thanh toán cọc & chốt khung giờ (Cassandra LWT IF NOT EXISTS)</div>
+      <div class="font-bold text-slate-700">Các thao tác đã thực hiện:</div>
+      <div>• Đã giữ chỗ thành công trong 5 phút</div>
+      <div>• Đã xác nhận thanh toán cọc và đặt sân</div>
     </div>
   `;
   openModal('eventModal');
 }
 
-function showReviewPrompt(code) {
-  const cmt = prompt(`Nhập nhận xét đánh giá (1-5 sao) cho đơn ${code}:`, `Mặt sân rất tốt, đèn chiếu sáng rõ!`);
-  if (cmt) alert('Cảm ơn bạn đã gửi đánh giá sân thành công!');
+async function showReviewPrompt(bookingId, code, courtId) {
+  const rating = Number(prompt(`Chấm điểm từ 1 đến 5 cho đơn ${code}:`, '5'));
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return;
+  const comment = prompt(`Nhập nhận xét cho đơn ${code}:`, 'Mặt sân rất tốt, đèn chiếu sáng rõ!');
+  if (comment === null) return;
+  try {
+    const res = await fetch('/api/v1/reviews', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': localStorage.getItem('sb_user_id') || '01JU0001' }, body: JSON.stringify({ bookingId, rating, comment }) });
+    const body = await res.json();
+    if (res.ok && body.success) {
+      const booking = myBookingsData.find(item => item.id === bookingId);
+      if (booking) booking.review = body.data;
+      alert('Cảm ơn bạn đã gửi đánh giá!');
+      const reviewsResponse=await fetch(`/api/v1/courts/${encodeURIComponent(courtId)}/reviews`);
+      const reviewsBody=await reviewsResponse.json();
+      if(reviewsResponse.ok && reviewsBody.success && Array.isArray(reviewsBody.data)) {
+        const reviews=reviewsBody.data;
+        const average=reviews.length?reviews.reduce((sum,item)=>sum+Number(item.rating||0),0)/reviews.length:rating;
+        const result=document.getElementById(`reviewResult-${bookingId}`);
+        if(result) result.textContent=`Điểm sân: ★ ${average.toFixed(1)} (${reviews.length} đánh giá)`;
+      }
+      if ($('#fac')) renderFacilities();
+      renderMyBookings();
+    }
+    else alert(body.message || 'Không gửi được đánh giá');
+  } catch (err) { alert('Lỗi kết nối gửi đánh giá: ' + err.message); }
 }
 
 // Khởi động kết nối dữ liệu thật, khôi phục phiên giữ chỗ & SSE khi trang khách hàng sẵn sàng
@@ -757,6 +874,7 @@ window.addEventListener('DOMContentLoaded', () => {
     connectScheduleSse(schedFac);
     connectUserNotificationSse();
     loadFacilitySchedules();
+    loadScheduleReviews();
   }
   if ($('#myBookingList')) {
     loadMyBookings();

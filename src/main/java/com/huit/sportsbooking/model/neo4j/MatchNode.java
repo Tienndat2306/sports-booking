@@ -27,8 +27,11 @@ public class MatchNode {
     @Relationship(type = "OF_SPORT", direction = Relationship.Direction.OUTGOING)
     private SportNode sport;
 
-    @Relationship(type = "AT", direction = Relationship.Direction.OUTGOING)
+    @Relationship(type = "AT_COURT", direction = Relationship.Direction.OUTGOING)
     private CourtNode court;
+
+    @Relationship(type = "HOSTED_BY", direction = Relationship.Direction.OUTGOING)
+    private PlayerNode host;
 
     public MatchNode() {}
 
@@ -56,4 +59,6 @@ public class MatchNode {
     public void setSport(SportNode sport) { this.sport = sport; }
     public CourtNode getCourt() { return court; }
     public void setCourt(CourtNode court) { this.court = court; }
+    public PlayerNode getHost() { return host; }
+    public void setHost(PlayerNode host) { this.host = host; }
 }

@@ -81,4 +81,13 @@ public class RedisStreamPublisher {
             return true;
         }
     }
+
+    /** Xóa khóa claim khi consumer gặp lỗi để message pending có thể được thử lại. */
+    public void releaseIdempotency(String scope, String key) {
+        try {
+            redisTemplate.delete(RedisKeys.idempotency(scope, key));
+        } catch (Exception e) {
+            log.warn("Không thể nhả khóa chống lặp [{}:{}]: {}", scope, key, e.getMessage());
+        }
+    }
 }
