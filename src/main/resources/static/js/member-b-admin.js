@@ -341,16 +341,24 @@
   function renderGroupSubTabs(activeTab) {
     const tabsEl = document.getElementById('b-tabs');
     if (!tabsEl) return;
-    const allowedIds = new Set(allowedTabsCache.map(([id]) => id));
     const group = SIDEBAR_GROUPS.find(g => g.items.includes(activeTab));
-    const groupItems = (group ? group.items : [activeTab]).filter(id => allowedIds.has(id));
-    const groupSet = new Set(groupItems);
-    tabsEl.classList.toggle('hidden', groupItems.length <= 1);
-    tabsEl.querySelectorAll('button[data-tab]').forEach(node => {
-      const id = node.dataset.tab;
+    const groupTabs = allowedTabsCache.filter(([id]) => group?.items.includes(id));
+    tabsEl.replaceChildren();
+    tabsEl.hidden = groupTabs.length <= 1;
+    tabsEl.setAttribute('aria-label', group?.label || 'Chức năng quản lý');
+    if (tabsEl.hidden) return;
+    groupTabs.forEach(([id, label]) => {
+      const node = el('button');
+      node.type = 'button';
+      node.dataset.tab = id;
+      node.setAttribute('role', 'tab');
       node.setAttribute('aria-selected', String(id === activeTab));
-      node.classList.toggle('hidden', !groupSet.has(id));
+      if (TAB_ICONS[id]) node.append(iconEl(TAB_ICONS[id], 'h-4 w-4'));
+      node.append(el('span', label));
+      node.addEventListener('click', () => attempt(() => mount(id)));
+      tabsEl.append(node);
     });
+    refreshIcons();
   }
   async function mount(tab) {
     state.controller?.abort(); state.controller = new AbortController(); state.generation++; state.tab = tab;
@@ -358,7 +366,6 @@
     renderGroupSubTabs(tab);
     if (typeof window.routeAdmin === 'function') window.routeAdmin();
     content.replaceChildren();
-    document.querySelectorAll('#b-tabs button').forEach(node => node.setAttribute('aria-selected', String(node.dataset.tab === tab)));
     const info = el('p', '', 'b-status'); info.id = 'b-status'; info.setAttribute('role', 'status'); info.setAttribute('aria-live', 'polite'); content.append(info);
     content.append(button('Tải lại dữ liệu', () => attempt(() => mount(tab))));
     if ((tab === 'bookings' && !window.SBBookings?.mount) || (tab === 'customers' && !window.SBCustomers?.mount) || (tab === 'policy' && !window.SBPolicy?.mount) || (tab === 'courts' && !window.SBCourts?.mount) || (tab === 'prices' && !window.SBPrices?.mount)) {
@@ -457,24 +464,8 @@
         const accountActions = userCard.querySelector('[data-admin-account-actions]') || userCard;
         accountActions.append(logoutBtn); refreshIcons();
       }
-      const tabsEl = document.getElementById('b-tabs');
       const allowed = tabs.filter(([, , roles]) => roles.includes(me.role));
       allowedTabsCache = allowed;
-      if (tabsEl) {
-        tabsEl.replaceChildren();
-        allowed.forEach(([id, label]) => {
-          const node = el('button', undefined, '');
-          node.type = 'button';
-          node.dataset.tab = id;
-          node.setAttribute('role', 'tab');
-          node.setAttribute('aria-selected', 'false');
-          if (TAB_ICONS[id]) node.append(iconEl(TAB_ICONS[id], 'h-4 w-4'));
-          node.append(el('span', label));
-          node.addEventListener('click', () => attempt(() => mount(id)));
-          tabsEl.append(node);
-        });
-        refreshIcons();
-      }
       const allowedIds = new Set(allowed.map(([id]) => id));
       window.sbAdminSidebarTabs = SIDEBAR_GROUPS
         .map(g => ({ ...g, items: g.items.filter(id => allowedIds.has(id)) }))

@@ -79,6 +79,7 @@ body[data-view="auth"],
 .b-session-logout:hover { border-color:#fda4af; background:#fff1f2; }
 
 .b-tabs { display:flex; flex-wrap:wrap; gap:.5rem; }
+.b-tabs[hidden], .b-tabs:empty { display:none; }
 .b-tabs button {
   display:inline-flex;
   align-items:center;
