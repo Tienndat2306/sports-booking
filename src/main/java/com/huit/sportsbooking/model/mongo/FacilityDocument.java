@@ -21,6 +21,7 @@ public class FacilityDocument {
     private List<String> sports;    // ["FOOTBALL5", "BADMINTON", "VOLLEYBALL"]
     private String ownerId;
     private String status;          // ACTIVE | INACTIVE
+    private long catalogVersion;    // Guards simultaneous catalog edits; missing legacy field means zero.
 
     public static class Address {
         private String street;
@@ -80,4 +81,6 @@ public class FacilityDocument {
     public void setOwnerId(String ownerId) { this.ownerId = ownerId; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public long getCatalogVersion() { return catalogVersion; }
+    public void setCatalogVersion(long catalogVersion) { this.catalogVersion = catalogVersion; }
 }

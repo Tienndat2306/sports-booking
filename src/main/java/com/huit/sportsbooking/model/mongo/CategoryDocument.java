@@ -6,14 +6,14 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 /**
  * Collection: categories (Mục 3.4.3).
- * type: SPORT | SURFACE | SLOT_TEMPLATE | AMENITY
+ * type: SPORT | SURFACE | SLOT_TEMPLATE | AMENITY | HOLIDAY
  */
 @Document(collection = "categories")
 public class CategoryDocument {
 
     @Id
     private String id;              // SPORT:FOOTBALL5
-    private String type;            // SPORT | SURFACE | SLOT_TEMPLATE | AMENITY
+    private String type;            // SPORT | SURFACE | SLOT_TEMPLATE | AMENITY | HOLIDAY
     private String code;            // FOOTBALL5
     private String name;            // Bóng đá 5 người
     private boolean active;

@@ -1,0 +1,45 @@
+# Templates only. Never commit real bearer tokens.
+@baseUrl = http://localhost:8080
+@ownerToken = REPLACE_WITH_OWNER_SESSION_TOKEN
+@facilityId = REPLACE_WITH_OWN_ACTIVE_FACILITY_ID
+@courtId = REPLACE_WITH_CREATED_COURT_ID
+
+### List courts in the selected owned facility
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/courts?page=0&size=20
+Authorization: Bearer {{ownerToken}}
+
+### Filter courts by sport and status
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/courts?sportCode=BADMINTON&status=ACTIVE&page=0&size=20
+Authorization: Bearer {{ownerToken}}
+
+### Create; BADMINTON must belong to the facility and categories must be active
+POST {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/courts
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "sportCode": "BADMINTON",
+  "name": "Sân cầu lông mới",
+  "status": "ACTIVE",
+  "maxPlayers": 4,
+  "attributes": { "floor": "THAM_PVC", "indoor": true, "lighting": true },
+  "amenities": ["WC", "PARKING"]
+}
+
+### Read created court
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/courts/{{courtId}}
+Authorization: Bearer {{ownerToken}}
+
+### Deactivate; existing bookings and holds are not cancelled by this request
+PUT {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/courts/{{courtId}}
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "sportCode": "BADMINTON",
+  "name": "Sân cầu lông mới",
+  "status": "INACTIVE",
+  "maxPlayers": 4,
+  "attributes": { "floor": "THAM_PVC", "indoor": true, "lighting": true },
+  "amenities": ["WC", "PARKING"]
+}

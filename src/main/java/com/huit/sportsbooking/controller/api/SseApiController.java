@@ -37,11 +37,7 @@ public class SseApiController {
      * GET /api/v1/sse/me
      */
     @GetMapping(value = "/me", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamUserNotifications(
-            @RequestParam(value = "userId", required = false) String userIdParam) {
-        String userId = (userIdParam != null && !userIdParam.isBlank())
-                ? userIdParam
-                : UserContext.getCurrentUserId();
-        return sseHub.subscribeUser(userId);
+    public SseEmitter streamUserNotifications() {
+        return sseHub.subscribeUser(UserContext.getCurrentUserId());
     }
 }

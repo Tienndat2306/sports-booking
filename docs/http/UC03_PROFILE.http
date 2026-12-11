@@ -1,0 +1,43 @@
+# Request samples for VS Code REST Client or equivalent HTTP client.
+# Obtain a Redis session token using UC01_AUTH.http first.
+@baseUrl = http://localhost:8080
+@token = REPLACE_WITH_SESSION_TOKEN
+
+### Read current profile
+GET {{baseUrl}}/api/v1/me
+Authorization: Bearer {{token}}
+
+### Read via existing auth route (same safe DTO)
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{token}}
+
+### List active sports before editing
+GET {{baseUrl}}/api/v1/categories?type=SPORT
+
+### Update all editable fields; inspect response, then run GET again
+# This changes the signed-in user's stored profile.
+PUT {{baseUrl}}/api/v1/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fullName": "Nguyễn Văn An",
+  "phone": "",
+  "favoriteSports": ["FOOTBALL5", "BADMINTON"],
+  "skillLevels": { "FOOTBALL5": 3, "BADMINTON": 2 }
+}
+
+### Missing identity must return 401, never the seed user's profile
+GET {{baseUrl}}/api/v1/me
+
+### Invalid level must return 400 without changing stored data
+PUT {{baseUrl}}/api/v1/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fullName": "Nguyễn Văn An",
+  "phone": "",
+  "favoriteSports": ["BADMINTON"],
+  "skillLevels": { "BADMINTON": 6 }
+}

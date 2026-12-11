@@ -1,0 +1,49 @@
+# Templates only. Never commit real tokens. Read current version before each PUT.
+@baseUrl = http://localhost:8080
+@ownerToken = REPLACE_WITH_OWNER_SESSION_TOKEN
+@facilityId = REPLACE_WITH_OWN_ACTIVE_FACILITY_ID
+@expectedVersion = 1
+
+### Read current; use data.version below. If 404 and no history, use expectedVersion 0.
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/policy
+Authorization: Bearer {{ownerToken}}
+
+### Create next version while keeping old terms in history
+PUT {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/policy
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}},
+  "depositPercent": 30,
+  "holdMinutes": 5,
+  "graceMinutes": 15,
+  "noShowThreshold": 3,
+  "cancelTiers": [
+    { "beforeHours": 24, "refundPercent": 100 },
+    { "beforeHours": 6, "refundPercent": 50 },
+    { "beforeHours": 0, "refundPercent": 0 }
+  ]
+}
+
+### Historic v1 should be current false after replacement
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/policy?version=1
+Authorization: Bearer {{ownerToken}}
+
+### Invalid ordering must return 400
+PUT {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}/policy
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{expectedVersion}},
+  "depositPercent": 30,
+  "holdMinutes": 5,
+  "graceMinutes": 15,
+  "noShowThreshold": 3,
+  "cancelTiers": [
+    { "beforeHours": 6, "refundPercent": 50 },
+    { "beforeHours": 24, "refundPercent": 100 },
+    { "beforeHours": 0, "refundPercent": 0 }
+  ]
+}

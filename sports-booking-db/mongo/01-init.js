@@ -52,6 +52,7 @@ names.forEach(n => {
 // users: phone và email duy nhất; dùng partial index để khách vãng lai không có phone/email vẫn tạo được
 sb.users.createIndex({ phone: 1 }, { unique: true, partialFilterExpression: { phone: { $type: 'string' } } });
 sb.users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } });
+sb.users.createIndex({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
 sb.users.createIndex({ role: 1, facilityIds: 1 });
 
 sb.facilities.createIndex({ location: '2dsphere' });
@@ -63,10 +64,12 @@ sb.price_rules.createIndex({ facilityId: 1, sportCode: 1, dayType: 1, fromTime: 
 
 // mỗi cơ sở chỉ có một chính sách hiện hành
 sb.policies.createIndex({ facilityId: 1 }, { unique: true, partialFilterExpression: { current: true } });
+sb.policies.createIndex({ facilityId: 1, version: 1 }, { unique: true });
 
 sb.bookings.createIndex({ code: 1 }, { unique: true });
 sb.bookings.createIndex({ facilityId: 1, bookingDate: 1, status: 1 });
 sb.bookings.createIndex({ userId: 1, createdAt: -1 });
+sb.bookings.createIndex({ userId: 1, facilityId: 1 }); // UC22 scoped customer membership lookup
 sb.bookings.createIndex({ courtId: 1, bookingDate: 1 });
 sb.bookings.createIndex({ holdExpiresAt: 1 }, { partialFilterExpression: { status: 'HELD' } });
 

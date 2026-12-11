@@ -86,7 +86,7 @@ public final class RedisKeys {
     }
 
     /**
-     * Giới hạn tần suất đăng nhập sai: sb:rl:login:<ip>
+     * Giới hạn tần suất gọi đăng nhập: sb:rl:login:<ip>
      */
     public static String rateLimitLogin(String ip) {
         return "sb:rl:login:" + ip;
@@ -121,10 +121,15 @@ public final class RedisKeys {
     }
 
     /**
-     * Thu hồi JWT token: sb:auth:revoked:<jti>
+     * Thu hồi phiên: sb:auth:revoked:<fingerprint> (SHA-256 của Bearer token).
      */
     public static String authRevoked(String jti) {
         return "sb:auth:revoked:" + jti;
+    }
+
+    /** Session keys contain SHA-256 fingerprints, never raw bearer tokens. */
+    public static String authSession(String fingerprint) {
+        return "sb:auth:session:" + fingerprint;
     }
 
     /**

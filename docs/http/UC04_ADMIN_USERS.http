@@ -1,0 +1,42 @@
+# Templates only. Do not commit real bearer tokens.
+@baseUrl = http://localhost:8080
+@adminToken = REPLACE_WITH_ADMIN_SESSION_TOKEN
+@targetId = REPLACE_WITH_ANOTHER_USER_ID
+@oldTargetToken = REPLACE_WITH_TARGET_SESSION_TOKEN
+
+### List users (ADMIN only)
+GET {{baseUrl}}/api/v1/admin/users?page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### Filter by role/status and search literal name/email/phone substring
+GET {{baseUrl}}/api/v1/admin/users?keyword=an&role=CUSTOMER&status=ACTIVE&page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### Change target role; this invalidates all old target sessions
+PATCH {{baseUrl}}/api/v1/admin/users/{{targetId}}/role
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "role": "STAFF" }
+
+### Target's previous token must now return 401
+GET {{baseUrl}}/api/v1/me
+Authorization: Bearer {{oldTargetToken}}
+
+### Lock a different target account; obtain explicit test target before sending
+PATCH {{baseUrl}}/api/v1/admin/users/{{targetId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "LOCKED" }
+
+### Unlock; previous target sessions remain invalid, target must login again
+PATCH {{baseUrl}}/api/v1/admin/users/{{targetId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "ACTIVE" }
+
+### Invalid size must return 400
+GET {{baseUrl}}/api/v1/admin/users?size=101
+Authorization: Bearer {{adminToken}}

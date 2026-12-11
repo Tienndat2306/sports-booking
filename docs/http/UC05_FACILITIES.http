@@ -1,0 +1,45 @@
+# Templates only. Do not commit real bearer tokens.
+@baseUrl = http://localhost:8080
+@ownerToken = REPLACE_WITH_OWNER_SESSION_TOKEN
+@facilityId = REPLACE_WITH_FACILITY_ID_FROM_CREATE
+
+### List only this owner's facilities, including inactive ones
+GET {{baseUrl}}/api/v1/owner/facilities?page=0&size=20
+Authorization: Bearer {{ownerToken}}
+
+### Create; ownerId is assigned by backend from the owner's session
+POST {{baseUrl}}/api/v1/owner/facilities
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "name": "Cơ sở cầu lông mới",
+  "address": { "street": "140 Lê Trọng Tấn", "district": "Tân Phú", "city": "TP.HCM" },
+  "longitude": 106.6286,
+  "latitude": 10.8069,
+  "hours": { "open": "05:00", "close": "22:00", "slotMinutes": 60 },
+  "sports": ["BADMINTON"],
+  "status": "ACTIVE"
+}
+
+### Read created facility's structured fields for editing
+GET {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}
+Authorization: Bearer {{ownerToken}}
+
+### Update full editable data; this hides the facility from public list/detail
+PUT {{baseUrl}}/api/v1/owner/facilities/{{facilityId}}
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "name": "Cơ sở cầu lông mới",
+  "address": { "street": "140 Lê Trọng Tấn", "district": "Tân Phú", "city": "TP.HCM" },
+  "longitude": 106.6286,
+  "latitude": 10.8069,
+  "hours": { "open": "05:00", "close": "22:00", "slotMinutes": 60 },
+  "sports": ["BADMINTON"],
+  "status": "INACTIVE"
+}
+
+### Public detail returns 404 while facility is INACTIVE
+GET {{baseUrl}}/api/v1/facilities/{{facilityId}}

@@ -4,10 +4,10 @@ import com.huit.sportsbooking.common.ApiResponse;
 import com.huit.sportsbooking.common.UserContext;
 import com.huit.sportsbooking.dto.account.AuthResponse;
 import com.huit.sportsbooking.dto.account.GoogleLoginRequest;
-import com.huit.sportsbooking.model.mongo.UserDocument;
+import com.huit.sportsbooking.dto.account.PasswordLoginRequest;
+import com.huit.sportsbooking.dto.account.RegisterRequest;
 import com.huit.sportsbooking.service.account.AccountService;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -33,23 +33,21 @@ public class AuthApiController {
      */
     @PostMapping("/google")
     public ApiResponse<AuthResponse> loginWithGoogle(@RequestBody GoogleLoginRequest request, HttpServletRequest httpRequest) {
-        String clientIp = httpRequest.getHeader("X-Forwarded-For");
-        if (clientIp == null || clientIp.isBlank()) {
-            clientIp = httpRequest.getRemoteAddr();
-        }
+        String clientIp = httpRequest.getRemoteAddr();
         AuthResponse response = accountService.loginOrRegisterGoogle(request, clientIp);
         return ApiResponse.ok("Đăng nhập bằng tài khoản Google thành công", response);
     }
 
-    /**
-     * Lấy thông tin tài khoản hiện tại của người dùng.
-     * GET /api/v1/auth/me
-     */
-    @GetMapping("/me")
-    public ApiResponse<UserDocument> getCurrentUser() {
-        String userId = UserContext.getCurrentUserId();
-        UserDocument user = accountService.getCurrentUserProfile(userId);
-        return ApiResponse.ok("Lấy thông tin tài khoản thành công", user);
+    @PostMapping("/login")
+    public ApiResponse<AuthResponse> loginWithPassword(@RequestBody PasswordLoginRequest request, HttpServletRequest httpRequest) {
+        AuthResponse response = accountService.loginWithPassword(request, httpRequest.getRemoteAddr());
+        return ApiResponse.ok("Đăng nhập thành công", response);
+    }
+
+    @PostMapping("/register")
+    public ApiResponse<AuthResponse> registerWithPassword(@RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
+        AuthResponse response = accountService.registerWithPassword(request, httpRequest.getRemoteAddr());
+        return ApiResponse.ok("Đăng ký tài khoản thành công", response);
     }
 
     /**

@@ -44,6 +44,7 @@ public class FacilityService {
      */
     public FacilityDetailResponse getFacilityDetail(String facilityId) {
         FacilityDocument facility = facilityRepo.findById(facilityId)
+                .filter(f -> "ACTIVE".equals(f.getStatus()))
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy cơ sở với mã: " + facilityId));
 
         List<CourtDocument> courts = courtRepo.findByFacilityIdAndStatus(facilityId, "ACTIVE");

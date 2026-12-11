@@ -11,8 +11,8 @@ Hệ thống áp dụng kiến trúc **Polyglot Persistence** kết hợp đồn
 | :--- | :--- | :---: | :--- |
 | **Nền tảng dùng chung** | Docker 4 CSDL, toàn bộ Models/Repositories, 4 Lua Scripts, `RedisStreamPublisher`, `SseHub`, Google OAuth mẫu, Facility API mẫu, 3 cổng giao diện (`/`, `/admin`, `/login`) | **Hoàn thành (100%)** | Sẵn sàng cho cả nhóm chạy ngay |
 | **Thành viên A** *(Trưởng nhóm)* | **Lõi Đặt Sân, Thanh Toán, Quầy POS & Worker Nền** (`UC09 – UC15`, `BookingBackgroundWorker`, SSE realtime, Frontend `module2` & POS `module4`) | **Hoàn thành (100%)** | Đã gộp vào `main`, **23/23 unit test pass** (bao gồm test 50 luồng LWT NFR01 & fallback Redis NFR05) |
-| **Thành viên B** | Tài khoản, Danh mục, Quản trị Cơ sở/Giá/Chính sách versioned & Audit Log (`UC01 – UC07, UC21 – UC23, UC25 – UC26`) | Đang triển khai | Làm trên nhánh `feature/member-b-account-catalog` |
-| **Thành viên C** | Mạng xã hội Neo4j, Tìm kiếm `2dsphere`, Bảo trì & Thống kê (`UC08, UC16 – UC20, UC24`, Stream `cg-neo4j`, `cg-stats`) | Đang triển khai | Làm trên nhánh `feature/member-c-community-stats` |
+| **Thành viên B** | Tài khoản, Danh mục, Quản trị Cơ sở/Giá/Chính sách versioned & Audit Log (`UC01 – UC07, UC21 – UC23, UC25 – UC26`) | **Hoàn thành (100%)** | Đã gộp từ nhánh `duyen` (**171/171 unit test pass** + 6 IT + test FE) |
+| **Thành viên C** | Mạng xã hội Neo4j, Tìm kiếm `2dsphere`, Bảo trì & Thống kê (`UC08, UC16 – UC20, UC24`, Stream `cg-neo4j`, `cg-stats`) | **Đang tích hợp** | Gộp từ `feature/member-c-community-stats` và hoàn thiện tích hợp |
 
 ---
 
@@ -22,11 +22,11 @@ Hệ thống áp dụng kiến trúc **Polyglot Persistence** kết hợp đồn
 | Method | Endpoint | Mô tả |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/system/health` | Kiểm tra trạng thái kết nối đồng thời cả 4 hệ CSDL NoSQL |
-| `POST` | `/api/v1/auth/google` | Đăng nhập Google OAuth 2.0 đồng bộ MongoDB `users`, Neo4j `Player` & Cassandra `audit_by_day_type` |
-| `GET` | `/api/v1/facilities` | Lấy danh sách cơ sở thể thao đang hoạt động |
+| `POST` | `/api/v1/auth/google`, `/login`, `/register` | Đăng nhập Google ID Token / Tài khoản mật khẩu, cấp phiên Bearer trên Redis, đồng bộ MongoDB `users`, Neo4j `Player` & Cassandra `audit_by_day_type` |
+| `GET` | `/api/v1/facilities` | Lấy danh sách & tìm kiếm cơ sở thể thao đang hoạt động (`2dsphere`, môn, quận, giá) |
 | `GET` | `/api/v1/facilities/{id}` | Xem chi tiết cơ sở kèm danh sách sân con |
 | `GET` | `/api/v1/sse/schedule?facilityId=` | Kênh Server-Sent Events (SSE) đẩy cập nhật màu khung giờ (`HELD` / `BOOKED` / `FREE`) theo thời gian thực |
-| `GET` | `/api/v1/sse/me?userId=` | Kênh SSE nhận thông báo cá nhân (cảnh báo Waitlist có chỗ trống ngay lập tức) |
+| `GET` | `/api/v1/sse/me` | Kênh SSE nhận thông báo cá nhân (cảnh báo Waitlist, kèo giao lưu, bảo trì) |
 
 ### 2.2. Module 2 – Lõi Đặt Sân, Thanh Toán & Quầy POS (Thành viên A – UC09 đến UC15)
 | Mã UC | Method & Endpoint | CSDL NoSQL & Kỹ thuật đã triển khai |
@@ -43,6 +43,8 @@ Hệ thống áp dụng kiến trúc **Polyglot Persistence** kết hợp đồn
 ---
 
 ## 3. Các Cổng Giao diện Chính
+
+**Lưu ý giao diện:** xem [quy chuẩn giao diện](docs/UI_DESIGN_GUIDE_STITCH.md). Sau khi khởi động ứng dụng, bạn có thể truy cập 3 phân hệ độc lập:
 
 | Phân hệ | Đường dẫn (URL) | Đối tượng sử dụng | Mô tả chức năng |
 | :--- | :--- | :--- | :--- |
@@ -70,15 +72,17 @@ Kiểm tra sức khỏe 4 CSDL tại: [http://localhost:8080/api/v1/system/healt
 
 ### 4.3. Chạy bộ Unit Test (không cần bật Docker)
 ```powershell
-.\mvnw.cmd test "-Dtest=BookingServiceImplTest,BookingBackgroundWorkerTest"
+.\mvnw.cmd test "-Dtest=*Test,!SportsbookingApplicationTests"
 ```
-Bộ test gồm **23 test case** phủ đầy đủ:
-- Lưới 17 khung giờ (4 trạng thái + giá cao điểm/thấp điểm) & fallback khi Redis tắt (**NFR05**).
-- Giữ chỗ nguyên tử Lua (`409` xung đột, `429` rate limit, `403` hủy trái phép).
-- Chốt LWT + rollback + tự động hoàn tiền `REFUND` khi khung sau trùng + chống lặp `idempotencyKey`.
-- Kiểm thử đồng thời **50 luồng song song** tranh chấp 1 khung giờ (đúng **1 đơn thành công / 49 đơn nhận `SLOT_ALREADY_BOOKED`** – **NFR01**).
-- Hủy hoàn cọc 100%/50% theo `policySnapshot` (**NFR12**), đổi lịch, Waitlist, Check-in POS.
-- 3 job của `BookingBackgroundWorker` (hết hạn giữ chỗ, No-Show trong MongoDB Transaction bật hạn chế tài khoản ở ngưỡng 3, và Stream Consumer `cg-cache`).
+
+### 4.4. Tài liệu hướng dẫn chi tiết trong thư mục `docs/`
+
+**BE xác thực dùng Google ID token đã xác minh hoặc tài khoản/mật khẩu và phiên Bearer trên Redis.** Các header `X-User-*` không còn cấp quyền. Xem [hướng dẫn auth hiện tại](docs/HUONG_DAN_DANG_NHAP_DANG_XUAT.md) và [hợp đồng API phần B](docs/api.md). Với DB đã khởi tạo trước đó, cần chạy lại script tạo chỉ mục để bổ sung unique index `googleSubject`.
+
+* 📋 **[Bảng Phân công Nhiệm vụ Chi tiết 3 Thành viên A, B, C](docs/PHAN_CONG_NHIEM_VU_CHI_TIET.md)**
+* 📘 **[Hướng dẫn Đăng nhập & Đăng xuất](docs/HUONG_DAN_DANG_NHAP_DANG_XUAT.md)**
+* 🚀 **[Hướng dẫn Triển khai Toàn diện](docs/HUONG_DAN_TRIEN_KHAI.md)**
+* 🎨 **[Quy chuẩn Thiết kế Giao diện](docs/UI_DESIGN_GUIDE_STITCH.md)**
 
 ---
 
@@ -144,7 +148,125 @@ docker exec -i sb-neo4j cypher-shell -u neo4j -p sbneo4j2026 "MATCH (p:Player) R
 
 ## 7. Tài khoản Mẫu (Seed Data)
 
+<<<<<<< HEAD
 - **Khách hàng (`CUSTOMER`):** `an@example.com` (`01JU0001` – mặc định khi test dev qua `UserContext`)
 - **Nhân viên trực sân (`STAFF`):** `staff@example.com` (`01JU0010`, SĐT `0901000010`)
 - **Chủ cơ sở thể thao (`OWNER`):** `owner@example.com` (`01JU0020`, SĐT `0901000020`)
 - **Quản trị viên (`ADMIN`):** `admin@example.com` (`01JU0099`, SĐT `0901000099`)
+=======
+Hệ thống sử dụng đầy đủ 4 công nghệ NoSQL chuyên biệt. Bạn có thể kiểm tra dữ liệu bằng các ứng dụng giao diện (GUI) phổ biến hoặc chạy lệnh dòng lệnh (CLI) trực tiếp qua Docker:
+
+### 7.1. MongoDB (Dữ liệu Document & Giao dịch Đặt sân)
+
+* **Ứng dụng giao diện (MongoDB Compass):**
+  1. Mở MongoDB Compass, dán chuỗi kết nối vào ô **New Connection**:
+     ```text
+     mongodb://localhost:27017/?directConnection=true
+     ```
+     *(Hoặc `mongodb://localhost:27018/?directConnection=true`)*
+  2. Bấm **Connect** $\rightarrow$ chọn database **`sports_booking`**.
+  3. Các Collection trọng tâm để kiểm tra:
+     * `users`: Danh sách tài khoản người dùng, vai trò (`CUSTOMER`, `STAFF`, `OWNER`, `ADMIN`), trạng thái (`ACTIVE`/`LOCKED`). Tìm tài khoản Google vừa đăng nhập bằng filter: `{ email: "your_email@gmail.com" }`.
+     * `facilities`: Danh sách các cụm sân, tọa độ địa lý GeoJSON `Point [kinh độ, vĩ độ]` phục vụ tìm kiếm bán kính `$nearSphere`.
+     * `courts`: Các sân con trực thuộc cơ sở thể thao.
+     * `pricing_rules`: Quy tắc giá theo loại ngày, khung giờ vàng/thường, thể thao.
+     * `bookings`: Các đơn đặt sân hoàn tất với các chặng trạng thái (`CONFIRMED`, `CANCELLED`, `COMPLETED`).
+* **Lệnh nhanh qua Docker Terminal:**
+  ```powershell
+  # Xem danh sách người dùng trong MongoDB
+  docker exec -i sb-mongo mongosh sports_booking --quiet --eval "db.users.find({}, {fullName: 1, email: 1, role: 1, status: 1})"
+
+  # Tra cứu chi tiết tài khoản theo email
+  docker exec -i sb-mongo mongosh sports_booking --quiet --eval "db.users.findOne({email: 'an@example.com'})"
+  ```
+
+---
+
+### 7.2. Neo4j (Mạng Xã hội Thể thao, Ghép trận & Gợi ý Bạn bè)
+
+* **Xem trực tiếp trên Web Browser (Không cần cài thêm phần mềm):**
+  1. Mở trình duyệt web truy cập: [http://localhost:7474](http://localhost:7474)
+  2. Nhập thông tin:
+     * **Connect URL:** `bolt://localhost:7687`
+     * **Authentication type:** `Username / Password`
+     * **Username:** `neo4j`
+     * **Password:** `sbneo4j2026`
+  3. Bấm **Connect**.
+* **Ứng dụng giao diện (Neo4j Desktop):**
+  1. Mở Neo4j Desktop $\rightarrow$ bấm **Add** (hoặc dấu `+`) $\rightarrow$ chọn **Remote connection**.
+  2. Điền URL `bolt://localhost:7687`, User `neo4j`, Password `sbneo4j2026` $\rightarrow$ bấm **Connect**.
+* **Các câu truy vấn Cypher trọng tâm để kiểm tra:**
+  ```cypher
+  // 1. Xem tất cả người chơi thể thao (Player) bao gồm tài khoản Google vừa tạo
+  MATCH (p:Player) RETURN p LIMIT 25;
+
+  // 2. Trực quan hóa toàn bộ mạng lưới (Cầu thủ, Môn thể thao, Kèo đấu, Đặt sân)
+  MATCH (n) RETURN n LIMIT 100;
+
+  // 3. Xem danh sách bạn bè thể thao giữa các người chơi
+  MATCH (p1:Player)-[r:FRIEND]-(p2:Player) RETURN p1, r, p2;
+
+  // 4. Gợi ý bạn bè chung (Mutual Friends) cho một người chơi
+  MATCH (me:Player {id: '01JU0001'})-[:FRIEND]-(f:Player)-[:FRIEND]-(suggested:Player)
+  WHERE NOT (me)-[:FRIEND]-(suggested) AND me <> suggested
+  RETURN suggested.name, count(f) AS mutualFriends
+  ORDER BY mutualFriends DESC;
+  ```
+* **Lệnh nhanh qua Docker Terminal:**
+  ```powershell
+  docker exec -i sb-neo4j cypher-shell -u neo4j -p sbneo4j2026 "MATCH (p:Player) RETURN p.id, p.name;"
+  ```
+
+---
+
+### 7.3. Apache Cassandra (Trạng thái Khung giờ LWT, Doanh thu & Audit Log)
+
+* **Ứng dụng giao diện (DBeaver / TablePlus / DataGrip):**
+  1. Tạo kết nối mới loại **Apache Cassandra**.
+  2. Cấu hình: **Host:** `localhost`, **Port:** `9042`, **Keyspace:** `sports_booking`.
+  3. Các bảng (Table) trọng tâm để kiểm tra:
+     * `slot_status_by_day`: Bảng lưu 17 khung giờ sân theo ngày, hỗ trợ cơ chế khóa chống đặt trùng (LWT `IF NOT EXISTS`).
+     * `audit_by_day_type`: Bảng nhật ký kiểm toán hệ thống. Mỗi khi đăng nhập, đăng xuất, phân quyền hay hủy sân, 1 sự kiện sẽ được ghi nhận tại đây.
+     * `booking_history_by_user`: Lịch sử đặt sân theo từng mã khách hàng.
+     * `revenue_by_facility_day`: Doanh thu tổng hợp theo ngày của từng cơ sở.
+* **Lệnh nhanh qua Docker Terminal:**
+  ```powershell
+  # Kiểm tra bảng nhật ký kiểm toán đăng nhập / hệ thống
+  docker exec -i sb-cassandra cqlsh -e "SELECT day, event_type, user_id, detail, ip FROM sports_booking.audit_by_day_type LIMIT 10;"
+
+  # Xem trạng thái các khung giờ sân trong ngày
+  docker exec -i sb-cassandra cqlsh -e "SELECT date, court_id, slot_code, status, booked_by_user_id FROM sports_booking.slot_status_by_day LIMIT 10;"
+  ```
+
+---
+
+### 7.4. Redis (Khóa Giữ chỗ Tạm 5 phút, Hàng đợi Waitlist & Cache)
+
+* **Ứng dụng giao diện (Redis Insight):**
+  1. Tải và mở công cụ **Redis Insight** (chính thức từ Redis).
+  2. Bấm **Add Connection** $\rightarrow$ nhập **Host:** `localhost`, **Port:** `6379` (không cần mật khẩu) $\rightarrow$ bấm **Add Redis Database**.
+  3. Khám phá các khóa (Keys) nghiệp vụ thời gian thực:
+     * `sb:hold:{courtId}:{date}:{slot}`: Khóa giữ chỗ 300 giây khi khách chọn khung giờ (TTL giảm dần từ 300s về 0).
+     * `sb:waitlist:{courtId}:{date}:{slot}`: Danh sách hàng đợi ưu tiên (Sorted Set - ZSET) xếp hàng nhận sân khi có người nhả chỗ.
+     * `sb:ratelimit:{ip}`: Đếm số lượng request để ngăn chặn spam/DDOS.
+     * `sb:stream:events`: Hàng đợi Redis Stream phân phối sự kiện bất đồng bộ sang Neo4j và Cassandra.
+* **Lệnh nhanh qua Docker Terminal:**
+  ```powershell
+  # Xem danh sách tất cả các key đang có trên Redis
+  docker exec -i sb-redis redis-cli KEYS "sb:*"
+
+  # Theo dõi các lệnh Lua Script & thao tác chạy theo thời gian thực (Realtime Monitor)
+  docker exec -i sb-redis redis-cli MONITOR
+  ```
+
+---
+
+## 8. Tài khoản Mẫu để Kiểm thử
+
+Seed tạo các bản ghi sau để minh họa dữ liệu và vai trò. Đây không phải cơ chế đăng nhập bằng email mẫu; API hiện yêu cầu Google ID token thật và phiên Redis.
+
+* **Khách hàng (`CUSTOMER`):** `an@example.com` (hoặc email Google của bạn sau khi đăng nhập).
+* **Nhân viên trực sân (`STAFF`):** `staff@example.com` (SĐT `0901000010`).
+* **Chủ cơ sở thể thao (`OWNER`):** `owner@example.com` (SĐT `0901000020`).
+* **Quản trị viên hệ thống (`ADMIN`):** `admin@example.com` (SĐT `0901000099`).
+>>>>>>> origin/duyen

@@ -1,0 +1,47 @@
+@baseUrl = http://localhost:8080
+@token = REPLACE_WITH_REDIS_SESSION_TOKEN
+@facilityId = FAC01
+@customerId = REPLACE_WITH_RELATED_CUSTOMER_ID
+@bookingId = REPLACE_WITH_BOOKING_ID
+
+### Tìm khách theo tên hoặc SĐT tại cơ sở được phép
+GET {{baseUrl}}/api/v1/staff/customers?facilityId={{facilityId}}&keyword=090&page=0&size=20
+Authorization: Bearer {{token}}
+
+### Đọc khách và restriction.version trước khi cập nhật
+GET {{baseUrl}}/api/v1/staff/customers/{{customerId}}?facilityId={{facilityId}}
+Authorization: Bearer {{token}}
+
+### Ghi chú riêng cơ sở; BE tự xác định người ghi và thời gian
+POST {{baseUrl}}/api/v1/staff/customers/{{customerId}}/notes?facilityId={{facilityId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"text":"Khách cần hỗ trợ đổi giờ"}
+
+### Ghi chú gần nhất
+GET {{baseUrl}}/api/v1/staff/customers/{{customerId}}/notes?facilityId={{facilityId}}&limit=20
+Authorization: Bearer {{token}}
+
+### Hạn chế TOÀN TÀI KHOẢN; thay expectedVersion bằng version vừa đọc
+PATCH {{baseUrl}}/api/v1/staff/customers/{{customerId}}/restriction?facilityId={{facilityId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"mode":"FULL_PREPAY","expectedVersion":0}
+
+### Tra đơn theo ngày sân và trạng thái; bỏ query nếu không lọc
+GET {{baseUrl}}/api/v1/staff/bookings?facilityId={{facilityId}}&day=2026-11-26&status=CONFIRMED&page=0&size=20
+Authorization: Bearer {{token}}
+
+### Chi tiết đơn chỉ đọc
+GET {{baseUrl}}/api/v1/staff/bookings/{{bookingId}}?facilityId={{facilityId}}
+Authorization: Bearer {{token}}
+
+### Kiểm tra thiếu phạm vi: mong đợi 400 với phiên quản lý hợp lệ
+GET {{baseUrl}}/api/v1/staff/customers
+Authorization: Bearer {{token}}
+
+### Thử cơ sở không được phân công/sở hữu: STAFF/OWNER phải nhận 403
+GET {{baseUrl}}/api/v1/staff/bookings?facilityId=OTHER_FACILITY
+Authorization: Bearer {{token}}

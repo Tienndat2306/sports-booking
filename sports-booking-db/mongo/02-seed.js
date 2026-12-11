@@ -1,13 +1,21 @@
 // Nạp dữ liệu mẫu chuẩn cho MongoDB theo Chương 3 (mục 3.1.1 & 3.4.3).
-// Dùng replaceOne(..., { upsert: true }) để chạy lại nhiều lần không bị lỗi trùng khóa.
+// Dùng upsert; riêng policies chỉ khởi tạo khi cơ sở chưa có lịch sử chính sách.
 const sb = db.getSiblingDB('sports_booking');
 
 function upsertMany(collName, docs) {
   const coll = sb.getCollection(collName);
   docs.forEach(doc => {
+    // Policy versions are application history. Never reactivate or replace v1 on a seeded database.
+    if (collName === 'policies') {
+      if (!coll.findOne({ facilityId: doc.facilityId })) {
+        coll.updateOne({ _id: doc._id }, { $setOnInsert: doc }, { upsert: true });
+      }
+      return;
+    }
     coll.replaceOne({ _id: doc._id }, doc, { upsert: true });
   });
-  print(`[SEED] ${collName.padEnd(14)}: đã nạp ${docs.length} bản ghi (tổng hiện có: ${coll.countDocuments()})`);
+  const action = collName === 'policies' ? 'đã kiểm tra dữ liệu mẫu, giữ lịch sử' : 'đã nạp';
+  print(`[SEED] ${collName.padEnd(14)}: ${action} ${docs.length} bản ghi (tổng hiện có: ${coll.countDocuments()})`);
 }
 
 // 1. Danh mục (categories) - 3 môn thể thao, mặt sân, tiện ích, khung giờ chuẩn

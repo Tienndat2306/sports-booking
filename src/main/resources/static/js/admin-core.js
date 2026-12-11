@@ -9,7 +9,7 @@ const adminPages = [
     id: 'dash',
     label: 'Báo cáo & Thống kê',
     icon: 'bar-chart-3',
-    roles: ['ALL', 'ADMIN', 'OWNER'],
+    roles: ['ADMIN', 'OWNER'],
     title: 'Thống kê Doanh thu & Hiệu suất sân',
     desc: 'Theo dõi tổng số lượt đặt, doanh thu và tỷ lệ sử dụng sân theo khung giờ'
   },
@@ -17,66 +17,80 @@ const adminPages = [
     id: 'staff',
     label: 'Quầy trực sân (POS)',
     icon: 'monitor',
-    roles: ['ALL', 'STAFF', 'OWNER', 'ADMIN'],
+    roles: ['STAFF', 'OWNER', 'ADMIN'],
     title: 'Quầy nhân viên trực sân (POS)',
     desc: 'Tiếp nhận khách check-in, thanh toán tại quầy và điều phối sân trực tiếp'
   },
   {
     id: 'admin',
-    label: 'Quản lý Sân & Giá',
+    label: 'Cơ sở & Quản trị',
     icon: 'building-2',
-    roles: ['ALL', 'ADMIN', 'OWNER'],
+    roles: ['ADMIN', 'OWNER', 'STAFF'],
     title: 'Quản lý Cơ sở, Sân & Bảng giá',
     desc: 'Cập nhật danh sách sân, thiết lập bảng giá theo khung giờ và lịch bảo trì'
   }
 ];
 
-let currentAdminRole = localStorage.getItem('sb_admin_role') || 'ADMIN';
+let currentAdminRole = '';
 
 function renderAdminNav() {
   const navEl = $('#nav');
   if (!navEl) return;
   const currentTab = location.hash.slice(1) || window.INITIAL_TAB || 'dash';
+  const bTabs = Array.isArray(window.sbAdminSidebarTabs) ? window.sbAdminSidebarTabs : [];
 
-  const visible = adminPages.filter(p => p.roles.includes('ALL') || p.roles.includes(currentAdminRole));
-  navEl.innerHTML = visible.map(p => {
-    const isActive = p.id === currentTab;
+  const visible = adminPages.filter(p => (p.roles.includes('ALL') || p.roles.includes(currentAdminRole)) && !(bTabs.length && p.id === 'admin'));
+  const renderLink = ({ href, pId, bTab, icon, label, isActive }) => {
     const activeClass = isActive
       ? 'bg-emerald-600 text-white shadow-sm font-semibold'
       : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/70 font-medium';
     const iconColor = isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-600';
-
+    const bAttr = bTab ? ` data-btab="${bTab}"` : '';
     return `
-      <a href="#${p.id}" data-p="${p.id}" class="group rounded-xl py-2.5 px-3.5 flex items-center gap-3 text-sm transition cursor-pointer ${activeClass}">
-        <i data-lucide="${p.icon}" class="h-4 w-4 shrink-0 ${iconColor}"></i>
-        <span class="truncate">${p.label}</span>
+      <a href="${href}" data-p="${pId}"${bAttr} class="group rounded-xl py-2 px-3 flex items-center gap-2.5 text-sm transition cursor-pointer ${activeClass}">
+        <i data-lucide="${icon}" class="h-4 w-4 shrink-0 ${iconColor}"></i>
+        <span class="truncate">${label}</span>
       </a>
     `;
-  }).join('');
+  };
+
+  let html = visible.map(p => renderLink({
+    href: `#${p.id}`,
+    pId: p.id,
+    icon: p.icon,
+    label: p.label,
+    isActive: p.id === currentTab
+  })).join('');
+
+  if (bTabs.length) {
+    html += `<div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pt-2.5 pb-1">Quản trị &amp; Cấu hình</div>`;
+    html += bTabs.map(t => {
+      const subItems = Array.isArray(t.items) ? t.items : [t.id];
+      return renderLink({
+        href: '#admin',
+        pId: 'admin',
+        bTab: t.id,
+        icon: t.icon,
+        label: t.label,
+        isActive: currentTab === 'admin' && subItems.includes(window.sbActiveAdminTab)
+      });
+    }).join('');
+  }
+
+  navEl.innerHTML = html;
+  navEl.querySelectorAll('a[data-btab]').forEach(a => {
+    a.addEventListener('click', () => {
+      const group = bTabs.find(t => t.id === a.dataset.btab);
+      const targetTab = group?.items?.[0] || a.dataset.btab;
+      if (typeof window.sbOpenAdminTab === 'function') window.sbOpenAdminTab(targetTab);
+    });
+  });
 
   if (window.lucide) lucide.createIcons();
   routeAdmin();
 }
 
-function changeAdminRole(r) {
-  currentAdminRole = r;
-  localStorage.setItem('sb_admin_role', r);
-  const roleSelect = $('#adminRoleSelect');
-  if (roleSelect) roleSelect.value = r;
-
-  const roleLabels = {
-    'ADMIN': 'Quản trị viên',
-    'STAFF': 'Nhân viên quầy',
-    'OWNER': 'Chủ cơ sở'
-  };
-  if ($('#adminRoleTag')) $('#adminRoleTag').textContent = roleLabels[r] || r;
-
-  const visible = adminPages.filter(p => p.roles.includes('ALL') || p.roles.includes(r));
-  if (visible.length && !visible.some(p => p.id === location.hash.slice(1))) {
-    location.hash = visible[0].id;
-  }
-  renderAdminNav();
-}
+function changeAdminRole() { /* Role is set only after GET /me. */ }
 
 function go(p) {
   location.hash = p;
@@ -85,17 +99,25 @@ function go(p) {
 function routeAdmin() {
   const initialTab = window.INITIAL_TAB || 'dash';
   const h = location.hash.slice(1) || initialTab;
+  document.body.dataset.view = h;
 
   document.querySelectorAll('.scr').forEach(s => s.classList.toggle('show', s.id === h));
 
   document.querySelectorAll('#nav a').forEach(a => {
-    const isActive = a.dataset.p === h;
+    let isActive = a.dataset.p === h;
+    if (a.dataset.btab) {
+      const bTabs = Array.isArray(window.sbAdminSidebarTabs) ? window.sbAdminSidebarTabs : [];
+      const group = bTabs.find(t => t.id === a.dataset.btab);
+      const subItems = Array.isArray(group?.items) ? group.items : [a.dataset.btab];
+      isActive = h === 'admin' && subItems.includes(window.sbActiveAdminTab);
+    }
     a.classList.toggle('bg-emerald-600', isActive);
     a.classList.toggle('text-white', isActive);
     a.classList.toggle('shadow-sm', isActive);
     a.classList.toggle('font-semibold', isActive);
 
     a.classList.toggle('text-slate-600', !isActive);
+    a.classList.toggle('hover:text-emerald-700', !isActive);
     a.classList.toggle('hover:bg-emerald-50/70', !isActive);
     a.classList.toggle('font-medium', !isActive);
 
@@ -103,6 +125,7 @@ function routeAdmin() {
     if (icon) {
       icon.classList.toggle('text-white', isActive);
       icon.classList.toggle('text-slate-400', !isActive);
+      icon.classList.toggle('group-hover:text-emerald-600', !isActive);
     }
   });
 
@@ -133,28 +156,4 @@ function selectChip(el) {
   el.classList.add('on');
 }
 
-// Khôi phục trạng thái nhân sự
-window.addEventListener('DOMContentLoaded', () => {
-  const savedRole = localStorage.getItem('sb_role');
-  if (savedRole && (savedRole === 'ADMIN' || savedRole === 'STAFF' || savedRole === 'OWNER')) {
-    currentAdminRole = savedRole;
-  } else {
-    currentAdminRole = 'ADMIN';
-  }
-
-  const roleSelect = $('#adminRoleSelect');
-  if (roleSelect) roleSelect.value = currentAdminRole;
-
-  const savedName = localStorage.getItem('sb_name') || 'Ban Quản Trị HUIT';
-  if ($('#adminUserName')) $('#adminUserName').textContent = savedName;
-  if ($('#adminAvatarChar')) $('#adminAvatarChar').textContent = savedName.charAt(0).toUpperCase();
-
-  const roleLabels = {
-    'ADMIN': 'Quản trị viên',
-    'STAFF': 'Nhân viên quầy',
-    'OWNER': 'Chủ cơ sở'
-  };
-  if ($('#adminRoleTag')) $('#adminRoleTag').textContent = roleLabels[currentAdminRole] || currentAdminRole;
-
-  renderAdminNav();
-});
+window.addEventListener('DOMContentLoaded', renderAdminNav);

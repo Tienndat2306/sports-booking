@@ -21,6 +21,7 @@ public class CourtDocument {
     private int maxPlayers;
     private Map<String, Object> attributes;
     private List<String> amenities;
+    private long catalogVersion;
 
     public String getId() { return id; }
     public void setId(String id) { this.id = id; }
@@ -38,4 +39,6 @@ public class CourtDocument {
     public void setAttributes(Map<String, Object> attributes) { this.attributes = attributes; }
     public List<String> getAmenities() { return amenities; }
     public void setAmenities(List<String> amenities) { this.amenities = amenities; }
+    public long getCatalogVersion() { return catalogVersion; }
+    public void setCatalogVersion(long catalogVersion) { this.catalogVersion = catalogVersion; }
 }
