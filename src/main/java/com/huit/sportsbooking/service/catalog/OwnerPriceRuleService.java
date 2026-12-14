@@ -48,7 +48,7 @@ public class OwnerPriceRuleService {
         List<Criteria> filters = new ArrayList<>();
         filters.add(Criteria.where("facilityId").is(facilityId));
         if (sportCode != null) filters.add(Criteria.where("sportCode").is(code(sportCode)));
-        if (dayType != null) filters.add(Criteria.where("dayType").is(choice(dayType, Set.of("WEEKDAY", "WEEKEND", "HOLIDAY"), "dayType")));
+        if (dayType != null) filters.add(Criteria.where("dayType").is(choice(dayType, Set.of("WEEKDAY", "WEEKEND", "SUNDAY", "HOLIDAY"), "dayType")));
         if (band != null) filters.add(Criteria.where("band").is(choice(band, Set.of("PEAK", "OFFPEAK"), "band")));
         String selected = choice(scope, Set.of("ALL", "GENERAL", "COURT"), "scope");
         if (courtId != null) {
@@ -144,7 +144,9 @@ public class OwnerPriceRuleService {
         LocalTime from = hour(request.fromTime());
         LocalTime to = hour(request.toTime());
         if (!from.isBefore(to)) throw invalid("fromTime phải trước toTime trong cùng ngày");
-        if (f.getHours() == null || f.getHours().getSlotMinutes() != 60) throw invalid("Cơ sở cần cấu hình khung 60 phút");
+        if (f.getHours() == null || (f.getHours().getSlotMinutes() != 30 && f.getHours().getSlotMinutes() != 60)) {
+            throw invalid("Cơ sở cần cấu hình khung 30 phút hoặc 60 phút");
+        }
         LocalTime open = hour(f.getHours().getOpen());
         LocalTime close = hour(f.getHours().getClose());
         if (from.isBefore(open) || to.isAfter(close)) throw invalid("Giờ giá phải nằm trong giờ hoạt động cơ sở");
@@ -155,7 +157,7 @@ public class OwnerPriceRuleService {
         data.setFacilityId(f.getId());
         data.setSportCode(sport);
         data.setCourtId(courtId);
-        data.setDayType(choice(request.dayType(), Set.of("WEEKDAY", "WEEKEND", "HOLIDAY"), "dayType"));
+        data.setDayType(choice(request.dayType(), Set.of("WEEKDAY", "WEEKEND", "SUNDAY", "HOLIDAY"), "dayType"));
         data.setBand(choice(request.band(), Set.of("PEAK", "OFFPEAK"), "band"));
         data.setFromTime(request.fromTime());
         data.setToTime(request.toTime());

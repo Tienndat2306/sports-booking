@@ -9,16 +9,19 @@ import com.huit.sportsbooking.service.booking.BookingService;
 import com.huit.sportsbooking.dto.booking.RescheduleBookingRequest;
 import com.huit.sportsbooking.dto.booking.CancelBookingRequest;
 import com.huit.sportsbooking.model.mongo.BookingDocument;
+import com.huit.sportsbooking.model.mongo.FacilityDocument;
 import com.huit.sportsbooking.model.mongo.MaintenanceDocument;
 import com.huit.sportsbooking.model.mongo.NotificationDocument;
 import com.huit.sportsbooking.repository.cassandra.SlotStateCassandraDao;
 import com.huit.sportsbooking.repository.mongo.BookingMongoRepository;
+import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
 import com.huit.sportsbooking.repository.mongo.MaintenanceMongoRepository;
 import com.huit.sportsbooking.repository.mongo.NotificationMongoRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -29,8 +32,24 @@ public class MaintenanceService {
     private final SlotStateCassandraDao slots;
     private final SseHub sse;
     private final BookingService bookingService;
+    private final FacilityMongoRepository facilities;
+
     public MaintenanceService(MaintenanceMongoRepository m, BookingMongoRepository b, NotificationMongoRepository n, SlotStateCassandraDao s, SseHub hub, BookingService bookingService) {
-        maintenance=m; bookings=b; notifications=n; slots=s; sse=hub; this.bookingService=bookingService;
+        this(m, b, n, s, hub, bookingService, null);
+    }
+
+    @Autowired
+    public MaintenanceService(MaintenanceMongoRepository m, BookingMongoRepository b, NotificationMongoRepository n, SlotStateCassandraDao s, SseHub hub, BookingService bookingService, FacilityMongoRepository facilities) {
+        maintenance=m; bookings=b; notifications=n; slots=s; sse=hub; this.bookingService=bookingService; this.facilities=facilities;
+    }
+
+    private int resolveSlotMinutes(String facilityId) {
+        if (facilities == null || facilityId == null) return 60;
+        return facilities.findById(facilityId)
+                .map(FacilityDocument::getHours)
+                .map(FacilityDocument.Hours::getSlotMinutes)
+                .filter(m -> m == 30 || m == 60)
+                .orElse(60);
     }
     public MaintenanceDocument create(MaintenanceDocument request) {
         if (request.getCourtId()==null || request.getFacilityId()==null || request.getWindows()==null || request.getWindows().isEmpty()) throw new AppException(ErrorCode.INVALID_REQUEST,"Cần chọn sân và ít nhất một khoảng bảo trì");
@@ -50,8 +69,9 @@ public class MaintenanceService {
                     var ab=new MaintenanceDocument.AffectedBooking(); ab.setBookingId(booking.getId()); affected.add(ab);
                 }
             }
+            int stepMinutes = resolveSlotMinutes(request.getFacilityId());
             Set<LocalTime> already=occupied.computeIfAbsent(window.getDay(),d->slots.findOccupiedSlots(request.getCourtId(),day).stream().map(x->x.getSlotStart()).collect(java.util.stream.Collectors.toSet()));
-            for(LocalTime t=from;t.isBefore(to);t=t.plusHours(1)) {
+            for(LocalTime t=from;t.isBefore(to);t=t.plusMinutes(stepMinutes)) {
                 if(already.contains(t)) continue; // Khung đã đặt được giữ nguyên và liệt kê để chủ sân xử lý.
                 if(!slots.lockMaintenanceSlot(request.getCourtId(),day,t,request.getId())) {
                     locked.forEach(x->slots.releaseMaintenanceSlot(request.getCourtId(),x.getKey(),x.getValue(),request.getId()));
@@ -93,13 +113,15 @@ public class MaintenanceService {
     }
     public MaintenanceDocument complete(String id) {
         MaintenanceDocument doc=maintenance.findById(id).orElseThrow(()->new AppException(ErrorCode.RESOURCE_NOT_FOUND,"Không tìm thấy lịch bảo trì"));
-        for(var w:doc.getWindows()) for(LocalTime t=LocalTime.parse(w.getFromSlot());t.isBefore(LocalTime.parse(w.getToSlot()));t=t.plusHours(1)) slots.releaseMaintenanceSlot(doc.getCourtId(),LocalDate.parse(w.getDay()),t,id);
+        int stepMinutes = resolveSlotMinutes(doc.getFacilityId());
+        for(var w:doc.getWindows()) for(LocalTime t=LocalTime.parse(w.getFromSlot());t.isBefore(LocalTime.parse(w.getToSlot()));t=t.plusMinutes(stepMinutes)) slots.releaseMaintenanceSlot(doc.getCourtId(),LocalDate.parse(w.getDay()),t,id);
         doc.setStatus("DONE"); doc.setCompletedAt(Instant.now()); MaintenanceDocument saved=maintenance.save(doc);
         sse.broadcastScheduleUpdate(doc.getFacilityId(),Map.of("type","MAINTENANCE_COMPLETED","maintenanceId",id,"courtId",doc.getCourtId())); return saved;
     }
     public MaintenanceDocument cancel(String id) {
         MaintenanceDocument doc=find(id);
-        for(var w:doc.getWindows()) for(LocalTime t=LocalTime.parse(w.getFromSlot());t.isBefore(LocalTime.parse(w.getToSlot()));t=t.plusHours(1)) slots.releaseMaintenanceSlot(doc.getCourtId(),LocalDate.parse(w.getDay()),t,id);
+        int stepMinutes = resolveSlotMinutes(doc.getFacilityId());
+        for(var w:doc.getWindows()) for(LocalTime t=LocalTime.parse(w.getFromSlot());t.isBefore(LocalTime.parse(w.getToSlot()));t=t.plusMinutes(stepMinutes)) slots.releaseMaintenanceSlot(doc.getCourtId(),LocalDate.parse(w.getDay()),t,id);
         doc.setStatus("CANCELED"); MaintenanceDocument saved=maintenance.save(doc);
         sse.broadcastScheduleUpdate(doc.getFacilityId(),Map.of("type","MAINTENANCE_CANCELED","maintenanceId",id,"courtId",doc.getCourtId())); return saved;
     }

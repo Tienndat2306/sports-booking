@@ -16,9 +16,52 @@ VALUES ('FAC01-BM-02', '2026-11-22', '08:00:00', 'MAINTENANCE', '01JM0001', '202
 INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, maintenance_id, updated_at)
 VALUES ('FAC01-BM-02', '2026-11-22', '09:00:00', 'MAINTENANCE', '01JM0001', '2026-11-16T08:00:00Z');
 
+-- Các đơn demo ngày 2026-12-13 (đang chơi CHECKED_IN 18:00–19:30 và đã đặt CONFIRMED 19:30–21:00)
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-01', '2026-12-13', '18:00:00', 'BOOKED', '01JB-LIVE-01', '01JU0001', '2026-12-13T10:55:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-01', '2026-12-13', '18:30:00', 'BOOKED', '01JB-LIVE-01', '01JU0001', '2026-12-13T10:55:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-01', '2026-12-13', '19:00:00', 'BOOKED', '01JB-LIVE-01', '01JU0001', '2026-12-13T10:55:00Z');
+
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-BM-01', '2026-12-13', '18:00:00', 'BOOKED', '01JB-LIVE-02', '01JU0005', '2026-12-13T10:57:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-BM-01', '2026-12-13', '18:30:00', 'BOOKED', '01JB-LIVE-02', '01JU0005', '2026-12-13T10:57:00Z');
+
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-VB-01', '2026-12-13', '18:00:00', 'BOOKED', '01JB-LIVE-03', '01JU0003', '2026-12-13T10:58:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-VB-01', '2026-12-13', '18:30:00', 'BOOKED', '01JB-LIVE-03', '01JU0003', '2026-12-13T10:58:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-VB-01', '2026-12-13', '19:00:00', 'BOOKED', '01JB-LIVE-03', '01JU0003', '2026-12-13T10:58:00Z');
+
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC02-FB-01', '2026-12-13', '18:00:00', 'BOOKED', '01JB-LIVE-04', '01JU0002', '2026-12-13T10:56:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC02-FB-01', '2026-12-13', '18:30:00', 'BOOKED', '01JB-LIVE-04', '01JU0002', '2026-12-13T10:56:00Z');
+
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-01', '2026-12-13', '20:00:00', 'BOOKED', '01JB-CONF-01', '01JU0004', '2026-12-13T09:30:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-01', '2026-12-13', '20:30:00', 'BOOKED', '01JB-CONF-01', '01JU0004', '2026-12-13T09:30:00Z');
+
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-02', '2026-12-13', '19:30:00', 'BOOKED', '01JB-CONF-02', '01JU0002', '2026-12-13T10:00:00Z');
+INSERT INTO slot_state_by_court_day (court_id, day, slot_start, status, booking_id, user_id, updated_at)
+VALUES ('FAC01-FB-02', '2026-12-13', '20:00:00', 'BOOKED', '01JB-CONF-02', '01JU0002', '2026-12-13T10:00:00Z');
+
 -- 2. Lịch sử đặt của khách (Q2: booking_history_by_user)
 INSERT INTO booking_history_by_user (user_id, start_at, booking_id, facility_id, court_id, sport_code, slot_count, total_vnd, status)
 VALUES ('01JU0001', '2026-11-20T11:00:00Z', '01JB0001', 'FAC01', 'FAC01-FB-01', 'FOOTBALL5', 2, 700000, 'CONFIRMED');
+INSERT INTO booking_history_by_user (user_id, start_at, booking_id, facility_id, court_id, sport_code, slot_count, total_vnd, status)
+VALUES ('01JU0001', '2026-12-13T11:00:00Z', '01JB-LIVE-01', 'FAC01', 'FAC01-FB-01', 'FOOTBALL5', 3, 570000, 'CHECKED_IN');
+INSERT INTO booking_history_by_user (user_id, start_at, booking_id, facility_id, court_id, sport_code, slot_count, total_vnd, status)
+VALUES ('01JU0005', '2026-12-13T11:00:00Z', '01JB-LIVE-02', 'FAC01', 'FAC01-BM-01', 'BADMINTON', 2, 130000, 'CHECKED_IN');
+INSERT INTO booking_history_by_user (user_id, start_at, booking_id, facility_id, court_id, sport_code, slot_count, total_vnd, status)
+VALUES ('01JU0003', '2026-12-13T11:00:00Z', '01JB-LIVE-03', 'FAC01', 'FAC01-VB-01', 'VOLLEYBALL', 3, 420000, 'CHECKED_IN');
+INSERT INTO booking_history_by_user (user_id, start_at, booking_id, facility_id, court_id, sport_code, slot_count, total_vnd, status)
+VALUES ('01JU0002', '2026-12-13T11:00:00Z', '01JB-LIVE-04', 'FAC02', 'FAC02-FB-01', 'FOOTBALL5', 2, 350000, 'CHECKED_IN');
 
 -- 3. Sự kiện chuyển trạng thái của đơn (Q3: booking_events_by_booking)
 INSERT INTO booking_events_by_booking (booking_id, event_time, event_type, actor_id, from_status, to_status, detail)

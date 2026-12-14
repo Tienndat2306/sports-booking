@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.huit.sportsbooking.common.RedisStreamPublisher;
 import com.huit.sportsbooking.common.SseHub;
 import com.huit.sportsbooking.model.mongo.BookingDocument;
+import com.huit.sportsbooking.model.mongo.NotificationDocument;
 import com.huit.sportsbooking.model.mongo.PolicyDocument;
 import com.huit.sportsbooking.model.mongo.UserDocument;
 import com.huit.sportsbooking.model.redis.RedisKeys;
@@ -22,6 +23,7 @@ import com.huit.sportsbooking.repository.cassandra.BookingEventCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.BookingHistoryCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.SlotStateCassandraDao;
 import com.huit.sportsbooking.repository.mongo.BookingMongoRepository;
+import com.huit.sportsbooking.repository.mongo.NotificationMongoRepository;
 import com.huit.sportsbooking.repository.mongo.PolicyMongoRepository;
 import com.huit.sportsbooking.repository.mongo.UserMongoRepository;
 import com.huit.sportsbooking.repository.redis.RedisLuaExecutor;
@@ -68,6 +70,8 @@ class BookingBackgroundWorkerTest {
     @Mock
     private PolicyMongoRepository policyRepo;
     @Mock
+    private NotificationMongoRepository notificationRepo;
+    @Mock
     private SlotStateCassandraDao slotStateDao;
     @Mock
     private BookingHistoryCassandraDao bookingHistoryDao;
@@ -90,6 +94,7 @@ class BookingBackgroundWorkerTest {
                 bookingRepo,
                 userRepo,
                 policyRepo,
+                notificationRepo,
                 slotStateDao,
                 bookingHistoryDao,
                 bookingEventDao,
@@ -196,5 +201,55 @@ class BookingBackgroundWorkerTest {
 
         verify(redisTemplate).delete("sb:cache:sched:FAC01:2026-11-20");
         verify(streamOperations).acknowledge(RedisKeys.STREAM_EVENTS, RedisKeys.GROUP_CACHE, record.getId());
+    }
+
+    @Test
+    void processPostPlaySettlements_autoCompletesPaidAndRestrictsOverdueUnpaidAfter1Hour() {
+        BookingDocument paidOld = new BookingDocument();
+        paidOld.setId("01JB-PAID-OLD");
+        paidOld.setCode("BK-20261120-0001");
+        paidOld.setFacilityId("FAC01");
+        paidOld.setCourtId("FAC01-FB-01");
+        paidOld.setUserId("01JU0001");
+        paidOld.setStartAt(Instant.now().minusSeconds(10_800));
+        paidOld.setEndAt(Instant.now().minusSeconds(7_200));
+        paidOld.setStatus("CHECKED_IN");
+        paidOld.setPricing(new BookingDocument.Pricing(List.of(), 700_000L, 210_000L, 700_000L));
+        paidOld.setVersion(2);
+
+        BookingDocument unpaidOverdue = new BookingDocument();
+        unpaidOverdue.setId("01JB-UNPAID-OLD");
+        unpaidOverdue.setCode("BK-20261120-0002");
+        unpaidOverdue.setFacilityId("FAC01");
+        unpaidOverdue.setCourtId("FAC01-FB-01");
+        unpaidOverdue.setUserId("01JU0002");
+        unpaidOverdue.setStartAt(Instant.now().minusSeconds(10_800));
+        unpaidOverdue.setEndAt(Instant.now().minusSeconds(7_200));
+        unpaidOverdue.setStatus("CHECKED_IN");
+        unpaidOverdue.setPricing(new BookingDocument.Pricing(List.of(), 700_000L, 210_000L, 210_000L));
+        unpaidOverdue.setVersion(2);
+
+        UserDocument debtor = new UserDocument();
+        debtor.setId("01JU0002");
+
+        when(bookingRepo.findByStatusAndEndAtBefore(eq("CHECKED_IN"), any(Instant.class)))
+                .thenReturn(List.of(paidOld, unpaidOverdue));
+        when(userRepo.findById("01JU0002")).thenReturn(Optional.of(debtor));
+
+        worker.processPostPlaySettlements();
+
+        // 1. Đơn đã thanh toán đủ -> tự động chốt COMPLETED
+        assertEquals("COMPLETED", paidOld.getStatus());
+        verify(bookingRepo).save(paidOld);
+        verify(bookingHistoryDao).updateStatus("01JU0001", paidOld.getStartAt(), "01JB-PAID-OLD", "COMPLETED");
+
+        // 2. Đơn chưa thu đủ quá hạn 1 tiếng -> đánh dấu paymentOverdueAt, bật requirePrepay=100% và gửi thông báo
+        assertEquals("CHECKED_IN", unpaidOverdue.getStatus());
+        assertNotNull(unpaidOverdue.getPaymentOverdueAt());
+        assertNotNull(debtor.getBookingRestriction());
+        assertTrue(debtor.getBookingRestriction().isActive());
+        assertTrue(debtor.getBookingRestriction().isRequirePrepay());
+        verify(userRepo).save(debtor);
+        verify(notificationRepo).save(any(NotificationDocument.class));
     }
 }

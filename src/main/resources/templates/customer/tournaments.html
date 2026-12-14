@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Giải đấu thể thao (Tournaments) -->
+<section th:fragment="tournamentsSection" id="tournaments" class="scr">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <span class="tag bg-amber-50 border border-amber-200 text-amber-800">Giải đấu thể thao</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Giải đấu &amp; Tranh cúp cộng đồng</h1>
+      <p class="mt-0.5 text-xs text-slate-500">Đăng ký đội đủ số thành viên tối thiểu, đóng lệ phí và tranh giải thưởng dành cho các đội đứng đầu.</p>
+    </div>
+    <button type="button" class="btn2 !py-2 !px-3.5 text-xs sm:text-sm" onclick="refreshProgramViews()">
+      <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+      <span>Làm mới</span>
+    </button>
+  </div>
+
+  <div class="mt-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+      <div class="inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
+        <button id="tourTabAllBtn" type="button" role="tab" aria-selected="true"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm"
+                onclick="switchTournamentTab('all')">Tất cả giải đấu</button>
+        <button id="tourTabMineBtn" type="button" role="tab" aria-selected="false"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
+                onclick="switchTournamentTab('mine')">Giải của tôi</button>
+      </div>
+      <div id="tourSportFilters" class="flex flex-wrap gap-1.5">
+        <span class="chip on" onclick="filterTournaments('ALL', this)">Tất cả môn</span>
+        <span class="chip" onclick="filterTournaments('FOOTBALL7', this)">Bóng đá 7 người</span>
+        <span class="chip" onclick="filterTournaments('FOOTBALL5', this)">Bóng đá 5 người</span>
+        <span class="chip" onclick="filterTournaments('BADMINTON', this)">Cầu lông</span>
+        <span class="chip" onclick="filterTournaments('VOLLEYBALL', this)">Bóng chuyền</span>
+      </div>
+    </div>
+
+    <div id="tournamentFeed" class="grid gap-4 lg:grid-cols-2"></div>
+  </div>
+</section>
+</body>
+</html>

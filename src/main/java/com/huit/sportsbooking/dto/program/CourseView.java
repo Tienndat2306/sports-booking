@@ -1,0 +1,42 @@
+package com.huit.sportsbooking.dto.program;
+
+import com.huit.sportsbooking.model.mongo.CourseDocument;
+import com.huit.sportsbooking.model.mongo.CourseEnrollmentDocument;
+import java.time.Instant;
+import java.util.List;
+
+public record CourseView(
+        String id,
+        String facilityId,
+        String facilityName,
+        String facilityAddress,
+        String facilityContactName,
+        String facilityHotline,
+        String facilityEmail,
+        String courtId,
+        String sportCode,
+        String title,
+        String description,
+        String coachName,
+        String coachBio,
+        boolean instructorContactUnlocked,
+        List<CourseDocument.Instructor> instructors,
+        String level,
+        String scheduleText,
+        int totalSessions,
+        String startDate,
+        String endDate,
+        int minStudents,
+        int maxStudents,
+        int enrolledCount,
+        int remainingSeats,
+        boolean midCourseEnrollmentAllowed,
+        long feeVnd,
+        String status,
+        String cancelReason,
+        double ratingAvg,
+        int ratingCount,
+        CourseEnrollmentDocument myEnrollment,
+        List<CourseEnrollmentDocument> enrollments,
+        Instant createdAt
+) {}

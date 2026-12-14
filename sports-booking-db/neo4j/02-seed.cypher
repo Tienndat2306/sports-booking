@@ -4,6 +4,7 @@
 // 1. Nút Sport (3 môn)
 UNWIND [
   {code: 'FOOTBALL5', name: 'Bóng đá 5 người'},
+  {code: 'FOOTBALL7', name: 'Bóng đá 7 người (Ghép 3 sân 5)'},
   {code: 'BADMINTON', name: 'Cầu lông'},
   {code: 'VOLLEYBALL', name: 'Bóng chuyền'}
 ] AS s
@@ -12,8 +13,8 @@ SET sp.name = s.name;
 
 // 2. Nút Facility (2 cơ sở)
 UNWIND [
-  {id: 'FAC01', name: 'Tổ hợp Thể thao HUIT Cơ sở 1 (Tân Phú)'},
-  {id: 'FAC02', name: 'Cụm Sân Bóng Đá HUIT Cơ sở 2 (Tân Bình)'}
+  {id: 'FAC01', name: 'Tổ hợp Thể thao PlayCourt Tân Phú'},
+  {id: 'FAC02', name: 'Cụm Sân Bóng Đá PlayCourt Tân Bình'}
 ] AS f
 MERGE (fac:Facility {id: f.id})
 SET fac.name = f.name;
@@ -29,7 +30,9 @@ UNWIND [
   {id: 'FAC01-VB-01', facilityId: 'FAC01', sportCode: 'VOLLEYBALL', name: 'Sân bóng chuyền 1'},
   {id: 'FAC02-FB-01', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2A'},
   {id: 'FAC02-FB-02', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2B'},
-  {id: 'FAC02-FB-03', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2C'}
+  {id: 'FAC02-FB-03', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2C'},
+  {id: 'FAC01-FB7-01', facilityId: 'FAC01', sportCode: 'FOOTBALL7', name: 'Sân 7 người Tân Phú (Ghép Sân 1–2–3)'},
+  {id: 'FAC02-FB7-01', facilityId: 'FAC02', sportCode: 'FOOTBALL7', name: 'Sân 7 người Tân Bình (Ghép 2A–2B–2C)'}
 ] AS c
 MATCH (fac:Facility {id: c.facilityId}), (sp:Sport {code: c.sportCode})
 MERGE (ct:Court {id: c.id})
@@ -62,6 +65,9 @@ MERGE (a)-[:FRIEND {since: date('2026-09-01')}]->(b)
 MERGE (b)-[:FRIEND {since: date('2026-09-05')}]->(c)
 MERGE (b)-[:FRIEND {since: date('2026-09-09')}]->(d)
 MERGE (a)-[:FOLLOWS {since: date('2026-10-10')}]->(c)
+MERGE (d)-[:FOLLOWS {since: date('2026-10-12')}]->(a)
+MERGE (e)-[:FOLLOWS {since: date('2026-10-15')}]->(a)
+MERGE (d)-[:FRIEND_REQUEST {createdAt: datetime('2026-12-14T10:00:00Z')}]->(a)
 MERGE (a)-[:PLAYS {level: 3}]->(fb)
 MERGE (a)-[:PLAYS {level: 2}]->(bm)
 MERGE (b)-[:PLAYS {level: 3}]->(fb)

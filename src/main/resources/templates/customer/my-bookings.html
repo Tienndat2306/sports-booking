@@ -3,13 +3,16 @@
 <body>
 <!-- [Module 2] Đơn đặt sân của tôi, Hủy/Đổi lịch & Dòng sự kiện (UC12, UC15, UC19) -->
 <section th:fragment="myBookingsSection" id="bookings" class="scr">
-  <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <span class="tag bg-emerald-50 text-emerald-700">Lịch sử đặt sân</span>
-      <h1 class="mt-1 text-2xl font-bold">Đơn đặt sân của tôi</h1>
+      <span class="tag bg-emerald-50 border border-emerald-200 text-emerald-700">Lịch sử đặt sân</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Đơn đặt sân của tôi</h1>
     </div>
     <div class="flex flex-wrap items-center gap-1.5">
-      <button type="button" class="btn2 !py-1.5 text-xs" onclick="loadMyBookings()">Tải lại</button>
+      <button type="button" class="btn2 !py-1.5 !px-3 text-xs" onclick="loadMyBookings()">
+        <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+        <span>Tải lại</span>
+      </button>
       <span class="chip on" onclick="filterMyBookings('ALL', this)">Tất cả</span>
       <span class="chip" onclick="filterMyBookings('CONFIRMED', this)">Đã xác nhận</span>
       <span class="chip" onclick="filterMyBookings('COMPLETED', this)">Hoàn thành</span>

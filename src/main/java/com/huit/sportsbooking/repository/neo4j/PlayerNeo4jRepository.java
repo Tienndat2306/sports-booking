@@ -8,8 +8,26 @@ import java.util.List;
 public interface PlayerNeo4jRepository extends Neo4jRepository<PlayerNode, String> {
     @Query("MATCH (a:Player {id:$from}), (b:Player {id:$to}) MERGE (a)-[:FRIEND]-(b) RETURN a")
     PlayerNode addFriend(String from, String to);
+    @Query("MATCH (:Player {id:$from})-[r:FRIEND]-(:Player {id:$to}) DELETE r")
+    void removeFriend(String from, String to);
+    @Query("MATCH (a:Player {id:$from}), (b:Player {id:$to}) MERGE (a)-[r:FRIEND_REQUEST]->(b) ON CREATE SET r.createdAt = datetime() RETURN a")
+    PlayerNode sendFriendRequest(String from, String to);
+    @Query("MATCH (:Player {id:$from})-[r:FRIEND_REQUEST]->(:Player {id:$to}) DELETE r")
+    void deleteFriendRequest(String from, String to);
+    @Query("MATCH (sender:Player)-[:FRIEND_REQUEST]->(:Player {id:$playerId}) RETURN DISTINCT sender.id")
+    List<String> findIncomingFriendRequestIds(String playerId);
+    @Query("MATCH (:Player {id:$playerId})-[:FRIEND_REQUEST]->(target:Player) RETURN DISTINCT target.id")
+    List<String> findOutgoingFriendRequestIds(String playerId);
+    @Query("MATCH (:Player {id:$playerId})-[:FRIEND]-(f:Player) RETURN DISTINCT f.id")
+    List<String> findFriendIds(String playerId);
     @Query("MATCH (a:Player {id:$from}), (b:Player {id:$to}) MERGE (a)-[:FOLLOWS]->(b) RETURN a")
     PlayerNode follow(String from, String to);
+    @Query("MATCH (:Player {id:$from})-[r:FOLLOWS]->(:Player {id:$to}) DELETE r")
+    void unfollow(String from, String to);
+    @Query("MATCH (:Player {id:$playerId})-[:FOLLOWS]->(t:Player) RETURN DISTINCT t.id")
+    List<String> findFollowingIds(String playerId);
+    @Query("MATCH (f:Player)-[:FOLLOWS]->(:Player {id:$playerId}) RETURN DISTINCT f.id")
+    List<String> findFollowerIds(String playerId);
     @Query("MERGE (p:Player {id:$id}) SET p.name=$name RETURN p")
     PlayerNode upsertPlayer(String id,String name);
     @Query("MATCH (p:Player {id:$playerId}) MERGE (s:Sport {code:$sport}) MERGE (p)-[r:PLAYS]->(s) SET r.level=$level RETURN p")

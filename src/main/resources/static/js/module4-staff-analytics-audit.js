@@ -5,6 +5,415 @@
  * và Nhật ký kiểm toán (audit_by_day_type, audit_by_user).
  */
 let staffBookings = [];
+let staffStatusFilter = 'ALL';
+let overdueNoShowBooking = null;
+const dismissedNoShowIds = new Set();
+
+const POS_CHECKIN_EARLY_MS = 30 * 60 * 1000;
+const POS_GRACE_MS = 15 * 60 * 1000;
+const POS_PAYMENT_WINDOW_MS = 60 * 60 * 1000;
+
+function getPosCurrentRole() {
+  return (typeof currentAdminRole === 'string' && currentAdminRole)
+    || ($('#adminRoleSelect')?.value || '');
+}
+
+function isPosManagerRole() {
+  const role = getPosCurrentRole().toUpperCase();
+  return role === 'OWNER' || role === 'ADMIN';
+}
+
+function formatPosVnTime(ms) {
+  if (!Number.isFinite(ms)) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hour12: false
+  }).format(new Date(ms));
+}
+
+function formatPosVnDateTime(ms) {
+  if (!Number.isFinite(ms)) return '—';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: '2-digit', hour12: false
+  }).format(new Date(ms));
+}
+
+function formatPosMinutesLeft(diffMs) {
+  const mins = Math.max(1, Math.ceil(diffMs / 60000));
+  if (mins < 60) return `${mins} phút`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h}g ${m}p` : `${h} giờ`;
+}
+
+function resolvePosTimeBounds(row) {
+  const sorted = Array.isArray(row.slotStarts) ? [...row.slotStarts].sort() : [];
+  let step = 60;
+  if (sorted.some(s => String(s).endsWith(':30'))) step = 30;
+  else if (sorted.length >= 2) {
+    const diff = posSlotToMinutes(sorted[1]) - posSlotToMinutes(sorted[0]);
+    if (diff === 30 || diff === 60) step = diff;
+  }
+  const startMs = row.startAt
+    ? new Date(row.startAt).getTime()
+    : (row.day && sorted.length ? new Date(`${row.day}T${sorted[0]}:00+07:00`).getTime() : NaN);
+  const endMs = row.endAt
+    ? new Date(row.endAt).getTime()
+    : (row.day && sorted.length
+      ? new Date(`${row.day}T${posAddMinutes(sorted[sorted.length - 1], step)}:00+07:00`).getTime()
+      : NaN);
+  return {
+    startMs,
+    endMs,
+    checkInOpenMs: Number.isFinite(startMs) ? startMs - POS_CHECKIN_EARLY_MS : NaN,
+    graceDeadlineMs: Number.isFinite(startMs) ? startMs + POS_GRACE_MS : NaN,
+    paymentDeadlineMs: Number.isFinite(endMs) ? endMs + POS_PAYMENT_WINDOW_MS : NaN
+  };
+}
+
+/**
+ * Đánh giá trạng thái vận hành thực tế theo thời gian hiện tại cho từng dòng đơn POS.
+ */
+function evaluatePosTiming(row, nowMs = Date.now()) {
+  const t = resolvePosTimeBounds(row);
+  if (row.status === 'CONFIRMED') {
+    if (Number.isFinite(t.endMs) && nowMs >= t.endMs) {
+      return {
+        ...t, phase: 'CHECKIN_EXPIRED',
+        badgeLabel: 'Hết hạn check-in',
+        badgeCls: 'bg-rose-100 text-rose-700 border border-rose-200',
+        note: `Đã qua giờ chơi (${formatPosVnDateTime(t.endMs)}) · Cần đánh dấu Không đến`,
+        noteCls: 'text-rose-600 font-semibold',
+        canCheckIn: false, canCollect: false, canNoShow: true
+      };
+    }
+    if (Number.isFinite(t.graceDeadlineMs) && nowMs > t.graceDeadlineMs) {
+      return {
+        ...t, phase: 'NOSHOW_OVERDUE',
+        badgeLabel: 'Trễ giờ (>15p)',
+        badgeCls: 'bg-amber-100 text-amber-800 border border-amber-300',
+        note: `Quá 15p ân hạn từ ${formatPosVnTime(t.startMs)} · Chưa check-in`,
+        noteCls: 'text-amber-700 font-semibold',
+        canCheckIn: true, canCollect: true, canNoShow: true
+      };
+    }
+    if (Number.isFinite(t.startMs) && nowMs >= t.startMs) {
+      return {
+        ...t, phase: 'ARRIVAL_DUE',
+        badgeLabel: 'Đã đến giờ nhận sân',
+        badgeCls: 'bg-emerald-100 text-emerald-800 border border-emerald-300',
+        note: `Bắt đầu lúc ${formatPosVnTime(t.startMs)} · Sẵn sàng check-in`,
+        noteCls: 'text-emerald-700 font-semibold',
+        canCheckIn: true, canCollect: true, canNoShow: true
+      };
+    }
+    if (Number.isFinite(t.checkInOpenMs) && nowMs >= t.checkInOpenMs) {
+      return {
+        ...t, phase: 'ARRIVAL_SOON',
+        badgeLabel: 'Sắp đến giờ',
+        badgeCls: 'bg-sky-50 text-sky-700 border border-sky-200',
+        note: `Còn ${formatPosMinutesLeft(t.startMs - nowMs)} tới giờ chơi (${formatPosVnTime(t.startMs)})`,
+        noteCls: 'text-sky-700 font-medium',
+        canCheckIn: true, canCollect: true, canNoShow: false
+      };
+    }
+    return {
+      ...t, phase: 'UPCOMING',
+      badgeLabel: 'Đã xác nhận',
+      badgeCls: 'bg-blue-50 text-blue-700',
+      note: Number.isFinite(t.checkInOpenMs) ? `Mở check-in từ ${formatPosVnDateTime(t.checkInOpenMs)}` : '',
+      noteCls: 'text-slate-500',
+      canCheckIn: false, canCollect: true, canNoShow: false
+    };
+  }
+
+  if (row.status === 'CHECKED_IN') {
+    if (Number.isFinite(t.endMs) && nowMs < t.endMs) {
+      return {
+        ...t, phase: 'PLAYING',
+        badgeLabel: 'Đang chơi (Check-in)',
+        badgeCls: 'bg-emerald-50 text-emerald-700',
+        note: `Hết giờ lúc ${formatPosVnTime(t.endMs)} (còn ${formatPosMinutesLeft(t.endMs - nowMs)})`,
+        noteCls: 'text-emerald-700',
+        canCollect: row.dueVnd > 0, canOverdueSettle: false, canComplete: false
+      };
+    }
+    if (Number.isFinite(t.paymentDeadlineMs) && nowMs <= t.paymentDeadlineMs) {
+      if (row.dueVnd > 0) {
+        return {
+          ...t, phase: 'PAYMENT_DUE',
+          badgeLabel: 'Hết giờ · Chờ thu tiền',
+          badgeCls: 'bg-amber-100 text-amber-800 border border-amber-300',
+          note: `Hạn thu đến ${formatPosVnTime(t.paymentDeadlineMs)} (còn ${formatPosMinutesLeft(t.paymentDeadlineMs - nowMs)})`,
+          noteCls: 'text-amber-700 font-semibold',
+          canCollect: true, canOverdueSettle: false, canComplete: false
+        };
+      }
+      return {
+        ...t, phase: 'READY_COMPLETE',
+        badgeLabel: 'Hết giờ · Chờ hoàn tất',
+        badgeCls: 'bg-sky-50 text-sky-700 border border-sky-200',
+        note: `Đã kết thúc lúc ${formatPosVnTime(t.endMs)} · Đã thu đủ`,
+        noteCls: 'text-sky-700',
+        canCollect: false, canOverdueSettle: false, canComplete: true
+      };
+    }
+    if (row.dueVnd > 0) {
+      return {
+        ...t, phase: 'PAYMENT_OVERDUE',
+        badgeLabel: 'Quá hạn thu tiền (>1h)',
+        badgeCls: 'bg-rose-100 text-rose-700 border border-rose-300',
+        note: `Hết hạn thu lúc ${formatPosVnDateTime(t.paymentDeadlineMs)} · Quá 1 tiếng sau giờ ra sân`,
+        noteCls: 'text-rose-600 font-semibold',
+        canCollect: false, canOverdueSettle: isPosManagerRole(), canComplete: false
+      };
+    }
+    return {
+      ...t, phase: 'OVERDUE_CLOSE',
+      badgeLabel: 'Đã hết giờ · Chờ chốt',
+      badgeCls: 'bg-slate-100 text-slate-700 border border-slate-300',
+      note: `Đã qua giờ chơi (${formatPosVnDateTime(t.endMs)}) · Đã thu đủ, cần hoàn tất`,
+      noteCls: 'text-slate-600 font-medium',
+      canCollect: false, canOverdueSettle: false, canComplete: true
+    };
+  }
+
+  const fallback = POS_STATUS_META[row.status] || { label: row.status || '—', cls: 'bg-slate-100 text-slate-600' };
+  return { ...t, phase: row.status, badgeLabel: fallback.label, badgeCls: fallback.cls, note: '', noteCls: 'text-slate-500' };
+}
+
+function getPosTodayIso() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+}
+
+function posSlotToMinutes(slotStr) {
+  if (!slotStr || !slotStr.includes(':')) return -1;
+  const [h, m] = slotStr.split(':').map(Number);
+  return (isNaN(h) || isNaN(m)) ? -1 : h * 60 + m;
+}
+
+function posAddMinutes(slotStr, mins) {
+  const base = posSlotToMinutes(slotStr);
+  if (base < 0) return slotStr;
+  const next = base + mins;
+  return `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`;
+}
+
+function formatPosSlotRange(slots) {
+  if (!Array.isArray(slots) || !slots.length) return '—';
+  const sorted = [...slots].sort();
+  let step = 60;
+  if (sorted.some(s => String(s).endsWith(':30'))) step = 30;
+  else if (sorted.length >= 2) {
+    const diff = posSlotToMinutes(sorted[1]) - posSlotToMinutes(sorted[0]);
+    if (diff === 30 || diff === 60) step = diff;
+  }
+  const contiguous = sorted.every((s, i) => i === 0 || (posSlotToMinutes(s) - posSlotToMinutes(sorted[i - 1]) === step));
+  if (contiguous) {
+    return `${sorted[0]} – ${posAddMinutes(sorted[sorted.length - 1], step)} (${sorted.length * step}p)`;
+  }
+  return sorted.join(', ');
+}
+
+function filterStaffStatus(status, chipEl) {
+  staffStatusFilter = status || 'ALL';
+  if (chipEl) {
+    document.querySelectorAll('#staffStatusFilters .chip').forEach(c => c.classList.remove('on'));
+    chipEl.classList.add('on');
+  }
+  renderStaffTable();
+}
+
+function addPosIsoDays(isoDay, deltaDays) {
+  const m = String(isoDay || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const base = m
+    ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays))
+    : new Date();
+  return base.toISOString().slice(0, 10);
+}
+
+function formatPosDayHeading(isoDay) {
+  const m = String(isoDay || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDay || '—';
+  const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const dows = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const label = `${dows[utc.getUTCDay()]}, ${m[3]}/${m[2]}/${m[1]}`;
+  return isoDay === getPosTodayIso() ? `${label} (Hôm nay)` : label;
+}
+
+function ensureStaffBookingDay() {
+  const input = $('#staffBookingDay');
+  if (!input) return getPosTodayIso();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.value || '')) {
+    input.value = getPosTodayIso();
+  }
+  return input.value;
+}
+
+function updateStaffDateButtonsState(dayIso) {
+  const active = dayIso === getPosTodayIso();
+  const btn = $('#staffTodayBtn');
+  if (!btn) return;
+  btn.classList.toggle('!border-emerald-600', active);
+  btn.classList.toggle('!bg-emerald-50', active);
+  btn.classList.toggle('!text-emerald-700', active);
+}
+
+function updateStaffDaySummary(shownCount) {
+  const summaryEl = $('#staffPosDaySummary');
+  if (!summaryEl) return;
+  const dayIso = ensureStaffBookingDay();
+  const totalCount = staffBookings.length;
+  const countText = shownCount === totalCount
+    ? `${totalCount} đơn`
+    : `hiển thị ${shownCount}/${totalCount} đơn`;
+  summaryEl.textContent = `${formatPosDayHeading(dayIso)} · ${countText}`;
+}
+
+function onStaffBookingDayChange() {
+  ensureStaffBookingDay();
+  loadStaffBookings();
+}
+
+function shiftStaffBookingDay(deltaDays) {
+  const input = $('#staffBookingDay');
+  const current = ensureStaffBookingDay();
+  const next = addPosIsoDays(current, Number(deltaDays) || 0);
+  if (input) input.value = next;
+  loadStaffBookings();
+}
+
+function setStaffBookingDayOffset(deltaFromToday) {
+  const input = $('#staffBookingDay');
+  const target = addPosIsoDays(getPosTodayIso(), Number(deltaFromToday) || 0);
+  if (input) input.value = target;
+  loadStaffBookings();
+}
+
+function setStaffBookingDayToday() {
+  setStaffBookingDayOffset(0);
+}
+
+function updateOverdueNoShowBanner() {
+  const banner = $('#noshowBanner');
+  if (!banner) return;
+  const nowMs = Date.now();
+  const overdueList = staffBookings.filter(r => {
+    if (r.status !== 'CONFIRMED' || dismissedNoShowIds.has(r.id)) return false;
+    const ev = evaluatePosTiming(r, nowMs);
+    return ev.phase === 'NOSHOW_OVERDUE' || ev.phase === 'CHECKIN_EXPIRED';
+  });
+
+  if (!overdueList.length) {
+    overdueNoShowBooking = null;
+    banner.classList.add('hidden');
+  } else {
+    overdueNoShowBooking = overdueList[0];
+    const titleEl = $('#noshowBannerTitle');
+    const detailEl = $('#noshowBannerDetail');
+    const b = overdueNoShowBooking;
+    const ev = evaluatePosTiming(b, nowMs);
+    if (titleEl) {
+      titleEl.textContent = overdueList.length > 1
+        ? `Có ${overdueList.length} đơn quá hạn chưa check-in cần xử lý:`
+        : (ev.phase === 'CHECKIN_EXPIRED'
+          ? 'Đơn đã hết giờ chơi nhưng chưa check-in (hết hạn nhận sân):'
+          : 'Cảnh báo khách chưa check-in quá 15 phút ân hạn:');
+    }
+    if (detailEl) {
+      detailEl.textContent = `Đơn ${b.code} · Khách: ${b.user}${b.phone ? ' (' + b.phone + ')' : ''} · Sân ${b.court} (${b.day} · ${b.slot}) — ${ev.note}`;
+    }
+    banner.classList.remove('hidden');
+  }
+
+  renderPosTimeAlerts(nowMs);
+  if (window.lucide) lucide.createIcons();
+}
+
+function renderPosTimeAlerts(nowMs = Date.now()) {
+  const box = $('#posTimeAlerts');
+  if (!box) return;
+  const alerts = [];
+
+  const overduePay = [];
+  const duePay = [];
+  const arrivalNow = [];
+
+  staffBookings.forEach(r => {
+    const ev = evaluatePosTiming(r, nowMs);
+    if (ev.phase === 'PAYMENT_OVERDUE') overduePay.push({ r, ev });
+    else if (ev.phase === 'PAYMENT_DUE') duePay.push({ r, ev });
+    else if (ev.phase === 'ARRIVAL_DUE' || ev.phase === 'ARRIVAL_SOON') arrivalNow.push({ r, ev });
+  });
+
+  if (overduePay.length) {
+    const first = overduePay[0];
+    const actionHtml = isPosManagerRole()
+      ? `<button type="button" class="btn !bg-rose-600 !bg-none hover:!bg-rose-700 !py-1.5 text-xs" onclick="posCollectBalance('${first.r.id}', true)">Thu bù quá hạn (${first.r.due})</button>`
+      : `<span class="tag bg-rose-100 text-rose-700">Chờ Chủ sân / Admin đối soát</span>`;
+    alerts.push(`
+      <div class="rounded-2xl border border-rose-300 bg-rose-50/90 p-3.5 text-sm text-rose-950 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-700"><i data-lucide="alarm-clock-off" class="h-5 w-5"></i></span>
+          <div>
+            <b class="font-bold">Quá hạn thu tiền (>1 tiếng sau giờ ra sân) — ${overduePay.length} đơn:</b>
+            <div class="text-xs text-rose-800 mt-0.5">Đơn ${escapeStaffText(first.r.code)} · ${escapeStaffText(first.r.user)} · Sân ${escapeStaffText(first.r.court)} (${escapeStaffText(first.r.day)} · ${escapeStaffText(first.r.slot)}) · Còn thiếu <b>${escapeStaffText(first.r.due)}</b> (${escapeStaffText(first.ev.note)})</div>
+          </div>
+        </div>
+        <div>${actionHtml}</div>
+      </div>`);
+  }
+
+  if (duePay.length) {
+    const first = duePay[0];
+    alerts.push(`
+      <div class="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 text-sm text-amber-950 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700"><i data-lucide="clock-alert" class="h-5 w-5"></i></span>
+          <div>
+            <b class="font-bold">Hết giờ chơi — cần thu phần còn lại trong hạn 1 tiếng (${duePay.length} đơn):</b>
+            <div class="text-xs text-amber-900 mt-0.5">Đơn ${escapeStaffText(first.r.code)} · ${escapeStaffText(first.r.user)} · Sân ${escapeStaffText(first.r.court)} · Còn thiếu <b>${escapeStaffText(first.r.due)}</b> · ${escapeStaffText(first.ev.note)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn !py-1.5 text-xs" onclick="posCollectBalance('${first.r.id}', false)">Thu ngay (${escapeStaffText(first.r.due)})</button>
+      </div>`);
+  }
+
+  if (arrivalNow.length) {
+    const first = arrivalNow[0];
+    alerts.push(`
+      <div class="rounded-2xl border border-emerald-300 bg-emerald-50/85 p-3.5 text-sm text-emerald-950 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><i data-lucide="bell-ring" class="h-5 w-5"></i></span>
+          <div>
+            <b class="font-bold">${first.ev.phase === 'ARRIVAL_DUE' ? 'Đã đến giờ nhận sân' : 'Sắp đến giờ nhận sân'} (${arrivalNow.length} đơn):</b>
+            <div class="text-xs text-emerald-900 mt-0.5">Đơn ${escapeStaffText(first.r.code)} · ${escapeStaffText(first.r.user)} · Sân ${escapeStaffText(first.r.court)} (${escapeStaffText(first.r.slot)}) · ${escapeStaffText(first.ev.note)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn !py-1.5 text-xs" onclick="posCheckIn('${first.r.id}')">Check-in vào sân</button>
+      </div>`);
+  }
+
+  if (!alerts.length) {
+    box.innerHTML = '';
+    box.classList.add('hidden');
+    return;
+  }
+  box.innerHTML = alerts.join('');
+  box.classList.remove('hidden');
+}
+
+function dismissNoShowBanner() {
+  if (overdueNoShowBooking) dismissedNoShowIds.add(overdueNoShowBooking.id);
+  updateOverdueNoShowBanner();
+}
+
+function handleOverdueBannerNoShow() {
+  if (!overdueNoShowBooking) return;
+  handleNoShow(false, overdueNoShowBooking.id);
+}
 
 function getStaffPosHeaders() {
   const headers = { 'Content-Type': 'application/json' };
@@ -17,16 +426,66 @@ function escapeStaffText(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 }
 
+const POS_STATUS_META = {
+  CONFIRMED: { label: 'Đã xác nhận', cls: 'bg-blue-50 text-blue-700' },
+  CHECKED_IN: { label: 'Đang chơi (Check-in)', cls: 'bg-emerald-50 text-emerald-700' },
+  COMPLETED: { label: 'Hoàn thành', cls: 'bg-slate-100 text-slate-700' },
+  NO_SHOW: { label: 'Không đến', cls: 'bg-rose-50 text-rose-700' },
+  CANCELED: { label: 'Đã hủy', cls: 'bg-rose-50 text-rose-700' },
+  HELD: { label: 'Đang giữ chỗ', cls: 'bg-amber-50 text-amber-700' },
+  EXPIRED: { label: 'Hết hạn', cls: 'bg-slate-100 text-slate-500' }
+};
+
 function renderStaffTable() {
   const rowsEl = $('#rows');
   if (!rowsEl) return;
-  const q = ($('#staffSearch') ? $('#staffSearch').value : '').toLowerCase();
-  const list = staffBookings.filter(r => r.code.toLowerCase().includes(q) || r.user.toLowerCase().includes(q) || r.phone.toLowerCase().includes(q));
+  const q = ($('#staffSearch') ? $('#staffSearch').value : '').trim().toLowerCase();
+  const list = staffBookings.filter(r => {
+    if (staffStatusFilter !== 'ALL' && r.status !== staffStatusFilter) return false;
+    if (!q) return true;
+    return r.code.toLowerCase().includes(q)
+      || r.user.toLowerCase().includes(q)
+      || r.phone.toLowerCase().includes(q)
+      || r.court.toLowerCase().includes(q);
+  });
+  updateStaffDaySummary(list.length);
   if (!list.length) {
-    rowsEl.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-500">${staffBookings.length ? 'Không tìm thấy đơn phù hợp.' : 'Không có đơn đặt sân tại cơ sở/ngày đã chọn.'}</td></tr>`;
+    rowsEl.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-500">${staffBookings.length ? 'Không tìm thấy đơn phù hợp với bộ lọc.' : `Không có đơn đặt sân trong ngày ${escapeStaffText(formatPosDayHeading(ensureStaffBookingDay()))}.`}</td></tr>`;
     return;
   }
-  rowsEl.innerHTML = list.map((r, idx) => `
+  const nowMs = Date.now();
+  rowsEl.innerHTML = list.map(r => {
+    const ev = evaluatePosTiming(r, nowMs);
+    const actions = [];
+    if (r.status === 'CONFIRMED') {
+      if (ev.canCheckIn) {
+        actions.push(`<button type="button" class="btn !py-1 !px-2.5 text-xs" onclick="posCheckIn('${r.id}')">Check-in vào sân</button>`);
+      } else if (ev.phase === 'UPCOMING') {
+        actions.push(`<button type="button" class="btn2 !py-1 !px-2.5 text-xs opacity-60 cursor-not-allowed" disabled title="${escapeStaffText(ev.note)}">Chưa đến giờ</button>`);
+      }
+      if (ev.canCollect && r.dueVnd > 0) {
+        actions.push(`<button type="button" class="btn2 !py-1 !px-2.5 text-xs" onclick="posCollectBalance('${r.id}', false)">Thu trước</button>`);
+      }
+      if (ev.canNoShow) {
+        actions.push(`<button type="button" class="btn2 !py-1 !px-2.5 text-xs !text-rose-600 hover:!border-rose-400 hover:!bg-rose-50" onclick="handleNoShow(false, '${r.id}')">Không đến</button>`);
+      }
+    } else if (r.status === 'CHECKED_IN') {
+      if (ev.canCollect && r.dueVnd > 0) {
+        const payBtnCls = ev.phase === 'PAYMENT_DUE' ? 'btn !bg-amber-600 !bg-none hover:!bg-amber-700' : 'btn';
+        actions.push(`<button type="button" class="${payBtnCls} !py-1 !px-2.5 text-xs" onclick="posCollectBalance('${r.id}', false)">Thu phần còn lại</button>`);
+      } else if (ev.phase === 'PAYMENT_OVERDUE') {
+        if (ev.canOverdueSettle) {
+          actions.push(`<button type="button" class="btn !bg-rose-600 !bg-none hover:!bg-rose-700 !py-1 !px-2.5 text-xs" onclick="posCollectBalance('${r.id}', true)">Thu bù quá hạn</button>`);
+        } else {
+          actions.push(`<span class="inline-block text-[11px] font-semibold text-rose-600">Khóa thu · Báo Chủ sân/Admin</span>`);
+        }
+      } else if (ev.canComplete) {
+        actions.push(`<button type="button" class="btn2 !py-1 !px-2.5 text-xs !border-emerald-300 !text-emerald-700 hover:!bg-emerald-50" onclick="posCompleteBooking('${r.id}')">Hoàn tất</button>`);
+      } else if (ev.phase === 'PLAYING' && r.dueVnd === 0) {
+        actions.push(`<span class="text-xs text-slate-400">Chờ hết giờ (${formatPosVnTime(ev.endMs)})</span>`);
+      }
+    }
+    return `
     <tr>
       <td class="font-bold">${escapeStaffText(r.code)}</td>
       <td>
@@ -37,42 +496,58 @@ function renderStaffTable() {
       <td>${escapeStaffText(r.court)}<div class="text-xs text-slate-500">${escapeStaffText(r.day)}</div></td>
       <td>${escapeStaffText(r.slot)}</td>
       <td><span class="tag bg-slate-100 text-slate-700">${escapeStaffText(r.source)}</span></td>
-      <td class="font-semibold ${r.due === '0đ' ? 'text-emerald-700' : 'text-amber-700'}">Còn thiếu: ${r.due}</td>
-      <td><span class="tag ${r.status === 'CHECKED_IN' ? 'bg-emerald-50 text-emerald-700' : r.status === 'NO_SHOW' ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-700'}">${escapeStaffText(r.status)}</span></td>
-      <td class="text-right space-x-1">
-        ${r.status === 'CONFIRMED' ? `<button class="btn !py-1 !px-2.5 text-xs" onclick="posCheckIn('${r.id}')">Check-in</button>` : ''}
-        ${r.status === 'CHECKED_IN' ? `<button class="btn2 !py-1 !px-2.5 text-xs" onclick="posCompleteBooking('${r.id}')">Hoàn tất</button>` : ''}
-        ${r.status === 'CONFIRMED' && r.dueVnd > 0 ? `<button class="btn2 !py-1 !px-2.5 text-xs" onclick="posCollectBalance('${r.id}')">Thu đủ tiền</button>` : ''}
+      <td>
+        <div class="font-semibold ${r.dueVnd === 0 ? 'text-emerald-700' : (ev.phase === 'PAYMENT_OVERDUE' ? 'text-rose-600' : 'text-amber-700')}">${r.dueVnd === 0 ? 'Đã thu đủ' : 'Còn thiếu: ' + r.due}</div>
+        ${r.totalVnd > 0 ? `<div class="text-[11px] text-slate-500">Đã thu ${r.paidVnd.toLocaleString('vi-VN')}đ / ${r.totalVnd.toLocaleString('vi-VN')}đ</div>` : ''}
       </td>
-    </tr>
-  `).join('');
+      <td>
+        <span class="tag ${ev.badgeCls}">${escapeStaffText(ev.badgeLabel)}</span>
+        ${ev.note ? `<div class="mt-1 text-[11px] ${ev.noteCls}">${escapeStaffText(ev.note)}</div>` : ''}
+      </td>
+      <td class="text-right whitespace-nowrap space-x-1">${actions.join('') || '<span class="text-xs text-slate-400">—</span>'}</td>
+    </tr>`;
+  }).join('');
 }
 
 async function loadStaffBookings() {
   const rowsEl = $('#rows');
   if (!rowsEl) return;
-  rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Đang tải đơn đặt sân…</td></tr>';
   const facilityId = $('#sidebarFacSelect')?.value || 'FAC01';
-  const day = $('#staffBookingDay')?.value;
-  const params = new URLSearchParams({ facilityId });
-  if (day) params.set('day', day);
+  const day = ensureStaffBookingDay();
+  updateStaffDateButtonsState(day);
+  rowsEl.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-500">Đang tải đơn đặt sân…</td></tr>';
   try {
-    const res = await fetch(`/api/v1/staff/bookings?${params}`, { headers: getStaffPosHeaders() });
-    const body = await res.json();
-    if (!res.ok || !body.success) throw new Error(body.message || `HTTP ${res.status}`);
-    const rows = Array.isArray(body.data) ? body.data : (body.data?.items || []);
-    staffBookings = rows.map(b => {
+    const allRows = [];
+    let page = 0;
+    let totalPages = 1;
+    const pageSize = 100;
+    while (page < totalPages && page < 10) {
+      const params = new URLSearchParams({ facilityId, day, page: String(page), size: String(pageSize) });
+      const res = await fetch(`/api/v1/staff/bookings?${params}`, { headers: getStaffPosHeaders() });
+      const body = await res.json();
+      if (!res.ok || !body.success) throw new Error(body.message || `HTTP ${res.status}`);
+      const pageItems = Array.isArray(body.data) ? body.data : (body.data?.items || []);
+      allRows.push(...pageItems);
+      totalPages = Array.isArray(body.data) ? 1 : Math.max(1, Number(body.data?.totalPages || 1));
+      page++;
+    }
+    staffBookings = allRows.map(b => {
+      const totalVnd = Number(b.totalVnd ?? b.pricing?.totalVnd ?? 0);
+      const paidVnd = Number(b.paidVnd ?? b.pricing?.paidVnd ?? 0);
       const remainingVnd = b.remainingVnd != null
         ? Number(b.remainingVnd)
-        : Math.max(0, Number(b.pricing?.totalVnd || 0) - Number(b.pricing?.paidVnd || 0));
+        : Math.max(0, totalVnd - paidVnd);
+      const slotStarts = Array.isArray(b.slotStarts) ? [...b.slotStarts].sort() : [];
       return {
         id: b.id, code: b.code || b.id, user: b.customerName || b.userId || 'Khách hàng',
         phone: b.customerPhone || '', noShow: b.noShowCount || 0, court: b.courtId || '',
-        day: b.bookingDate || '', slot: (b.slotStarts || []).join(', '), source: b.source || 'ONLINE',
-        dueVnd: remainingVnd, due: `${remainingVnd.toLocaleString('vi-VN')}đ`,
+        day: b.bookingDate || '', startAt: b.startAt || null, endAt: b.endAt || null, slotStarts,
+        slot: formatPosSlotRange(slotStarts), source: b.source || 'ONLINE',
+        totalVnd, paidVnd, dueVnd: remainingVnd, due: `${remainingVnd.toLocaleString('vi-VN')}đ`,
         status: b.status || ''
       };
     });
+    updateOverdueNoShowBanner();
     renderStaffTable();
   } catch (error) {
     staffBookings = [];
@@ -81,7 +556,8 @@ async function loadStaffBookings() {
 }
 
 /**
- * UC14: Gọi API thật POST /api/v1/staff/bookings/{id}/check-in.
+ * UC14: Check-in nhận sân trước (collectRemaining = false) để khách vào sân chơi;
+ * phần còn lại (70%) sẽ thu sau khi kết thúc trận (phù hợp chia tiền kèo 6/4, 7/3...).
  */
 async function posCheckIn(bookingId) {
   const row = staffBookings.find(item => item.id === bookingId);
@@ -90,37 +566,94 @@ async function posCheckIn(bookingId) {
     const res = await fetch(`/api/v1/staff/bookings/${encodeURIComponent(row.id)}/check-in`, {
       method: 'POST',
       headers: getStaffPosHeaders(),
-      body: JSON.stringify({ collectRemaining: true, paymentMethod: 'CASH' })
+      body: JSON.stringify({ collectRemaining: false })
     });
     const body = await res.json();
     if (res.ok && body.success) {
+      const note = row.dueVnd > 0
+        ? `Phần còn thiếu (${row.due}) sẽ thu sau khi kết thúc trận.`
+        : 'Đơn này đã thanh toán đủ.';
+      sbToast(`Đã check-in đơn ${row.code} vào sân.\n${note}`, { type: 'success', title: 'Check-in vào sân thành công' });
       await loadStaffBookings();
       return;
     }
-    alert('Check-in: ' + (body.message || `HTTP ${res.status}`));
+    sbToast(body.message || 'Không thể check-in đơn này.', { type: 'error', title: 'Check-in thất bại' });
   } catch (err) {
-    alert('Không thể kết nối để xác nhận check-in. Vui lòng thử lại.');
+    sbToast('Không thể kết nối để xác nhận check-in. Vui lòng thử lại.', { type: 'error', title: 'Lỗi kết nối' });
   }
 }
 
 async function posCompleteBooking(bookingId) {
-  if (!confirm('Xác nhận khung giờ của đơn này đã kết thúc và đánh dấu đơn hoàn thành?')) return;
+  const row = staffBookings.find(item => item.id === bookingId);
+  if (row && row.dueVnd > 0) {
+    sbToast(`Đơn ${row.code} vẫn còn thiếu ${row.due}. Vui lòng thu phần còn lại trước khi hoàn tất.`, {
+      type: 'warning',
+      title: 'Chưa thu đủ tiền'
+    });
+    return;
+  }
+  const ok = await sbConfirm({
+    title: 'Hoàn tất đơn đặt sân',
+    message: 'Xác nhận khung giờ của đơn này đã kết thúc và đánh dấu đơn hoàn thành?',
+    details: row ? [['Mã đơn', row.code], ['Khách hàng', row.user], ['Sân', `${row.court} · ${row.slot}`]] : [],
+    confirmText: 'Đánh dấu hoàn thành',
+    cancelText: 'Quay lại'
+  });
+  if (!ok) return;
   try {
     const res = await fetch(`/api/v1/staff/bookings/${encodeURIComponent(bookingId)}/complete`, {
       method: 'POST', headers: getStaffPosHeaders()
     });
     const body = await res.json();
-    if (!res.ok || !body.success) return alert(body.message || `HTTP ${res.status}`);
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể hoàn tất đơn.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã đánh dấu đơn đặt sân hoàn thành.', { type: 'success' });
     await loadStaffBookings();
-  } catch (error) { alert('Không thể hoàn tất đơn: ' + error.message); }
+  } catch (error) {
+    sbToast('Không thể kết nối để hoàn tất đơn. Vui lòng thử lại.', { type: 'error' });
+  }
 }
 
 /**
- * UC14: Gọi API thật POST /api/v1/payments (BALANCE) để thu đủ tiền còn thiếu.
+ * UC14: Gọi API thật POST /api/v1/payments (BALANCE) để thu phần còn lại (70%) sau khi chơi xong.
+ * Hỗ trợ cả đối soát thu bù quá hạn (>1 tiếng sau giờ ra sân) cho Chủ sân / Quản trị viên.
  */
-async function posCollectBalance(bookingId) {
+async function posCollectBalance(bookingId, isOverdueSettlement = false) {
   const row = staffBookings.find(item => item.id === bookingId);
   if (!row) return;
+  const ev = evaluatePosTiming(row);
+  const overdueMode = isOverdueSettlement || ev.phase === 'PAYMENT_OVERDUE';
+  const result = await sbPrompt({
+    title: overdueMode ? 'Đối soát thu bù quá hạn (Quản lý)' : 'Thu tiền sân còn lại',
+    message: overdueMode
+      ? 'Đơn này đã vượt hạn thu tiền 1 tiếng sau khi kết thúc giờ chơi. Xác nhận thu bù công nợ và ghi nhận vào nhật ký kiểm toán?'
+      : 'Xác nhận thu phần tiền sân còn thiếu (sau khi đã trừ tiền cọc) tại quầy (hạn chót trong vòng 1 tiếng sau giờ ra sân).',
+    details: [
+      ['Mã đơn', row.code],
+      ['Khách hàng', row.user],
+      ['Sân & giờ', `${row.court} · ${row.day} (${row.slot})`],
+      ['Hạn thu tiền', Number.isFinite(ev.paymentDeadlineMs) ? formatPosVnDateTime(ev.paymentDeadlineMs) : '—'],
+      ['Tổng tiền sân', `${row.totalVnd.toLocaleString('vi-VN')}đ`],
+      ['Đã thanh toán (cọc)', `${row.paidVnd.toLocaleString('vi-VN')}đ`],
+      ['Còn phải thu', row.due]
+    ],
+    fields: [{
+      name: 'method',
+      label: 'Phương thức thanh toán',
+      type: 'select',
+      value: 'CASH',
+      options: [
+        { value: 'CASH', label: 'Tiền mặt tại quầy (CASH)' },
+        { value: 'TRANSFER', label: 'Chuyển khoản VietQR (TRANSFER)' },
+        { value: 'EWALLET', label: 'Ví MoMo / VNPay (EWALLET)' }
+      ]
+    }],
+    confirmText: overdueMode ? `Xác nhận thu bù ${row.due}` : `Xác nhận đã thu ${row.due}`,
+    cancelText: 'Để sau'
+  });
+  if (!result) return;
   try {
     const res = await fetch('/api/v1/payments', {
       method: 'POST',
@@ -128,79 +661,181 @@ async function posCollectBalance(bookingId) {
       body: JSON.stringify({
         bookingId: row.id,
         type: 'BALANCE',
-        method: 'CASH',
+        method: result.method || 'CASH',
         idempotencyKey: 'POS-BAL-' + row.id + '-' + Date.now()
       })
     });
     const body = await res.json();
     if (res.ok && body.success) {
+      sbToast(
+        overdueMode
+          ? `Đã đối soát thu bù ${row.due} cho đơn ${row.code}. Bạn có thể bấm Hoàn tất để đóng đơn.`
+          : `Đã thu đủ ${row.due} cho đơn ${row.code}. Bạn có thể bấm Hoàn tất sau khi kết thúc giờ chơi.`,
+        { type: 'success', title: overdueMode ? 'Thu bù quá hạn thành công' : 'Thu tiền thành công' }
+      );
       await loadStaffBookings();
       return;
     }
-    alert('Thu tiền: ' + (body.message || `HTTP ${res.status}`));
+    sbToast(body.message || 'Không thể ghi nhận thanh toán.', { type: 'error', title: 'Thu tiền thất bại' });
   } catch (err) {
-    alert('Không thể kết nối để ghi nhận thanh toán. Vui lòng thử lại.');
+    sbToast('Không thể kết nối để ghi nhận thanh toán. Vui lòng thử lại.', { type: 'error', title: 'Lỗi kết nối' });
   }
 }
+
+// Tự động cập nhật đồng hồ đếm ngược / cảnh báo đến giờ & hết hạn thu tiền mỗi 30 giây trên Quầy POS
+window.setInterval(() => {
+  if (staffBookings.length && document.visibilityState === 'visible' && $('#rows')) {
+    updateOverdueNoShowBanner();
+    renderStaffTable();
+  }
+}, 30_000);
 
 /**
  * Xử lý No-Show tại quầy POS: gọi POST /api/v1/staff/bookings/{id}/no-show (MongoDB Transaction).
  */
-async function handleNoShow(excused, bookingId = '01JB0003') {
-  if (excused) {
-    alert('Đã đánh dấu miễn trừ và hoàn cọc cho khách!');
-    if ($('#noshowBanner')) $('#noshowBanner').classList.add('hidden');
-    return;
-  }
+async function handleNoShow(excused, bookingId) {
+  if (!bookingId) return;
+  const target = staffBookings.find(x => x.id === bookingId);
+  const ok = await sbConfirm({
+    title: 'Xác nhận khách không đến sân (No-Show)',
+    message: 'Đánh dấu đơn này là khách vắng mặt sẽ tăng bộ đếm vi phạm của khách và mở lại khung giờ trên lịch sân.',
+    details: target ? [
+      ['Mã đơn', target.code],
+      ['Khách hàng', target.user],
+      ['Sân & giờ', `${target.court} · ${target.day} (${target.slot})`]
+    ] : [],
+    confirmText: 'Xác nhận không đến',
+    cancelText: 'Quay lại',
+    danger: true
+  });
+  if (!ok) return;
   try {
     const res = await fetch(`/api/v1/staff/bookings/${encodeURIComponent(bookingId)}/no-show`, {
       method: 'POST',
       headers: getStaffPosHeaders()
     });
     const body = await res.json();
-    alert(body.message || 'Đã cập nhật trạng thái vắng mặt (NO_SHOW) và giải phóng khung giờ!');
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể cập nhật trạng thái vắng mặt.', { type: 'error' });
+      return;
+    }
+    sbToast(body.message || 'Đã cập nhật trạng thái vắng mặt và giải phóng khung giờ.', { type: 'warning', title: 'Đã ghi nhận vắng mặt' });
+    await loadStaffBookings();
   } catch (err) {
-    alert('Đã cập nhật trạng thái vắng mặt (NO_SHOW) và giải phóng khung giờ!');
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
   }
-  const target = staffBookings.find(x => x.id === bookingId);
-  if (target) target.status = 'NO_SHOW';
-  renderStaffTable();
-  if ($('#noshowBanner')) $('#noshowBanner').classList.add('hidden');
+}
+
+function toggleWalkinCustomAmount() {
+  const mode = $('#wkPayMode')?.value || 'POSTPAY';
+  const wrap = $('#wkAmountWrap');
+  if (wrap) wrap.classList.toggle('hidden', mode !== 'CUSTOM');
+}
+
+async function openWalkinModal() {
+  const slotSel = $('#wkSlot');
+  if (slotSel && !slotSel.options.length) {
+    const opts = [];
+    for (let mins = 6 * 60; mins <= 21 * 60; mins += 30) {
+      const label = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+      opts.push(`<option value="${label}"${label === '18:00' ? ' selected' : ''}>${label}</option>`);
+    }
+    slotSel.innerHTML = opts.join('');
+  }
+  const dateInput = $('#wkDate');
+  if (dateInput) dateInput.value = $('#staffBookingDay')?.value || getPosTodayIso();
+  if ($('#wkName')) $('#wkName').value = '';
+  if ($('#wkPhone')) $('#wkPhone').value = '';
+  if ($('#wkPayMode')) $('#wkPayMode').value = 'POSTPAY';
+  if ($('#wkAmount')) $('#wkAmount').value = '';
+  toggleWalkinCustomAmount();
+
+  const facId = $('#sidebarFacSelect')?.value || 'FAC01';
+  const courtSel = $('#wkCourt');
+  if (courtSel) {
+    let courts = allCourts.filter(c => c.fac === facId);
+    if (typeof loadFacilityCourtsFromApi === 'function') {
+      courts = await loadFacilityCourtsFromApi(facId);
+    }
+    if (courts.length) {
+      courtSel.innerHTML = courts.map(c => `<option value="${escapeStaffText(c.id)}">${escapeStaffText(c.id)} · ${escapeStaffText(c.name)}</option>`).join('');
+    } else {
+      courtSel.innerHTML = '<option value="">Chưa có sân đang hoạt động tại cơ sở này</option>';
+    }
+  }
+  openModal('walkinModal');
 }
 
 /**
- * UC15: Gọi API thật POST /api/v1/staff/bookings tạo đơn đặt hộ khách vãng lai (isWalkIn = true).
+ * UC15: Gọi API thật POST /api/v1/staff/bookings tạo đơn đặt hộ khách vãng lai (hỗ trợ 60p/90p/120p).
  */
 async function submitWalkinBooking() {
-  const name = $('#wkName').value || 'Khách vãng lai tại quầy';
-  const phone = $('#wkPhone').value || '';
-  const courtId = $('#wkCourt').value;
-  const rawSlot = ($('#wkSlot').value || '18:00').trim();
-  const slotStart = rawSlot.substring(0, 5);
+  const name = ($('#wkName')?.value || '').trim() || 'Khách vãng lai tại quầy';
+  const phone = ($('#wkPhone')?.value || '').trim();
+  const courtId = $('#wkCourt')?.value;
+  if (!courtId) {
+    sbToast('Cơ sở hiện chưa có sân hoạt động để đặt tại quầy.', { type: 'warning' });
+    return;
+  }
+  const bookingDate = $('#wkDate')?.value || getPosTodayIso();
+  const slotStart = ($('#wkSlot')?.value || '18:00').trim().substring(0, 5);
+  const durationMins = Number($('#wkDuration')?.value || 90);
+  const method = $('#wkMethod')?.value || 'CASH';
+  const payMode = $('#wkPayMode')?.value || 'POSTPAY';
+
+  const startMins = posSlotToMinutes(slotStart);
+  if (startMins < 6 * 60 || startMins + durationMins > 22 * 60) {
+    sbToast('Khung giờ và thời lượng đã chọn vượt quá giờ đóng cửa sân (22:00).', { type: 'warning' });
+    return;
+  }
+
+  const slotStarts = [];
+  for (let m = startMins; m < startMins + durationMins; m += 30) {
+    slotStarts.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  }
+
+  let paidVnd = 0;
+  if (payMode === 'DEPOSIT') {
+    paidVnd = null; // Để backend tự áp mức cọc 30% theo chính sách
+  } else if (payMode === 'CUSTOM') {
+    const rawAmt = Number($('#wkAmount')?.value || 0);
+    if (!Number.isFinite(rawAmt) || rawAmt < 0) {
+      sbToast('Số tiền đã thu không hợp lệ.', { type: 'warning' });
+      return;
+    }
+    paidVnd = Math.round(rawAmt);
+  }
+
+  const payload = {
+    courtId,
+    bookingDate,
+    slotStarts,
+    customerName: name,
+    customerPhone: phone || null,
+    paymentMethod: method
+  };
+  if (paidVnd !== null) payload.paidVnd = paidVnd;
 
   try {
     const res = await fetch('/api/v1/staff/bookings', {
       method: 'POST',
       headers: getStaffPosHeaders(),
-      body: JSON.stringify({
-        courtId,
-        bookingDate: new Date().toISOString().slice(0, 10),
-        slotStarts: [slotStart],
-        customerName: name,
-        customerPhone: phone || null,
-        paymentMethod: 'CASH'
-      })
+      body: JSON.stringify(payload)
     });
     const body = await res.json();
     if (!res.ok || !body.success || !body.data) {
-      alert('Không thể tạo đơn tại quầy: ' + (body.message || `HTTP ${res.status}`));
+      sbToast(body.message || 'Không thể tạo đơn tại quầy. Vui lòng kiểm tra lại.', { type: 'error', title: 'Tạo đơn thất bại' });
       return;
     }
     const bk = body.data;
     closeModal('walkinModal');
+    sbToast(`Mã đơn: ${bk.code || bk.id}\nSân ${courtId} · ${bookingDate} (${formatPosSlotRange(slotStarts)})`, {
+      type: 'success',
+      title: 'Đã tạo đơn tại quầy'
+    });
     await loadStaffBookings();
   } catch (err) {
-    alert('Lỗi kết nối API đặt hộ POS: ' + err.message);
+    sbToast('Không kết nối được máy chủ khi tạo đơn tại quầy. Vui lòng thử lại.', { type: 'error', title: 'Lỗi kết nối' });
   }
 }
 
@@ -226,11 +861,17 @@ async function saveMaintenance() {
   try {
     const res = await fetch('/api/v1/owner/maintenance', { method: 'POST', headers: getStaffPosHeaders(), body: JSON.stringify(request) });
     const body = await res.json();
-    if (!res.ok || !body.success) return alert(body.message || 'Không thể tạo lịch bảo trì');
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể tạo lịch bảo trì.', { type: 'error', title: 'Tạo lịch bảo trì thất bại' });
+      return;
+    }
     activeMaintenanceId = body.data.id;
+    sbToast('Đã lưu lịch bảo trì sân thành công.', { type: 'success' });
     renderAffectedBookings(body.data.affectedBookings || []);
     loadMaintenanceList();
-  } catch (e) { alert('Lỗi kết nối bảo trì: ' + e.message); }
+  } catch (e) {
+    sbToast('Không kết nối được máy chủ khi lưu lịch bảo trì.', { type: 'error' });
+  }
 }
 
 function renderAffectedBookings(items) {
@@ -252,35 +893,127 @@ async function loadMaintenanceList() {
 
 async function viewMaintenanceAffected(id) {
   activeMaintenanceId = id;
-  try { const res = await fetch(`/api/v1/owner/maintenance/${id}/affected`, { headers: getStaffPosHeaders() }); const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được đơn bị ảnh hưởng'); renderAffectedBookings(body.data || []); }
-  catch (error) { alert(error.message); }
+  try {
+    const res = await fetch(`/api/v1/owner/maintenance/${id}/affected`, { headers: getStaffPosHeaders() });
+    const body = await res.json();
+    if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được đơn bị ảnh hưởng');
+    renderAffectedBookings(body.data || []);
+  } catch (error) {
+    sbToast(error.message || 'Không tải được đơn bị ảnh hưởng.', { type: 'error' });
+  }
 }
 
 async function completeMaintenance(id) {
-  if (!confirm('Đánh dấu lịch bảo trì này đã hoàn tất và mở lại các khung giờ?')) return;
-  const res = await fetch(`/api/v1/owner/maintenance/${id}/complete`, { method: 'POST', headers: getStaffPosHeaders() });
-  const body = await res.json(); if (!res.ok || !body.success) return alert(body.message || 'Không thể hoàn tất bảo trì');
-  loadMaintenanceList();
+  const ok = await sbConfirm({
+    title: 'Hoàn tất lịch bảo trì',
+    message: 'Đánh dấu lịch bảo trì này đã hoàn tất và mở lại các khung giờ cho khách đặt?',
+    confirmText: 'Hoàn tất bảo trì',
+    cancelText: 'Quay lại'
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/api/v1/owner/maintenance/${id}/complete`, { method: 'POST', headers: getStaffPosHeaders() });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể hoàn tất lịch bảo trì.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã hoàn tất lịch bảo trì và mở lại khung giờ.', { type: 'success' });
+    loadMaintenanceList();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
 }
 
 async function cancelMaintenance(id) {
-  if (!confirm('Hủy lịch bảo trì này và mở lại các khung giờ?')) return;
-  const res = await fetch(`/api/v1/owner/maintenance/${id}`, { method: 'DELETE', headers: getStaffPosHeaders() });
-  const body = await res.json(); if (!res.ok || !body.success) return alert(body.message || 'Không thể hủy bảo trì');
-  loadMaintenanceList();
+  const ok = await sbConfirm({
+    title: 'Hủy lịch bảo trì',
+    message: 'Hủy lịch bảo trì này và mở lại toàn bộ khung giờ đang bị khóa?',
+    confirmText: 'Hủy lịch bảo trì',
+    cancelText: 'Giữ lại',
+    danger: true
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/api/v1/owner/maintenance/${id}`, { method: 'DELETE', headers: getStaffPosHeaders() });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể hủy lịch bảo trì.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã hủy lịch bảo trì và mở lại khung giờ.', { type: 'success' });
+    loadMaintenanceList();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
 }
 
 async function resolveMaintenance(bookingId, resolution) {
   if (!activeMaintenanceId) return;
-  const newCourtId = resolution === 'RESCHEDULE_COURT' ? prompt('Nhập mã sân thay thế:') : null;
-  let newBookingDate = null, newSlotStarts = null;
-  if (resolution === 'RESCHEDULE_TIME') {
-    newBookingDate = prompt('Ngày mới (YYYY-MM-DD):'); if (!newBookingDate) return;
-    const slots = prompt('Các khung bắt đầu, phân tách bằng dấu phẩy (ví dụ 18:00,19:00):'); if (!slots) return;
-    newSlotStarts = slots.split(',').map(x => x.trim());
+  let newCourtId = null;
+  let newBookingDate = null;
+  let newSlotStarts = null;
+
+  if (resolution === 'RESCHEDULE_COURT') {
+    const courtOptions = (typeof allCourts !== 'undefined' && allCourts.length)
+      ? allCourts.map(c => ({ value: c.id, label: `${c.id} · ${c.name}` }))
+      : null;
+    const ans = await sbPrompt({
+      title: 'Đổi sân cho đơn bị ảnh hưởng',
+      message: `Chọn sân thay thế cho đơn ${bookingId}.`,
+      fields: [courtOptions
+        ? { name: 'newCourtId', label: 'Sân thay thế', type: 'select', options: courtOptions, required: true }
+        : { name: 'newCourtId', label: 'Mã sân thay thế', placeholder: 'VD: FAC01-FB-02', required: true }],
+      confirmText: 'Xác nhận đổi sân'
+    });
+    if (!ans) return;
+    newCourtId = ans.newCourtId;
+  } else if (resolution === 'RESCHEDULE_TIME') {
+    const bounds = typeof getBookingDateBounds === 'function' ? getBookingDateBounds() : { min: '', max: '' };
+    const ans = await sbPrompt({
+      title: 'Đổi giờ cho đơn bị ảnh hưởng',
+      message: `Chọn ngày mới và khung giờ bắt đầu cho đơn ${bookingId}.`,
+      fields: [
+        { name: 'newBookingDate', label: 'Ngày thi đấu mới', type: 'date', value: bounds.min, min: bounds.min, max: bounds.max, required: true },
+        { name: 'slots', label: 'Khung giờ bắt đầu (phân tách bằng dấu phẩy)', placeholder: 'VD: 18:00, 19:00', required: true }
+      ],
+      confirmText: 'Xác nhận đổi giờ'
+    });
+    if (!ans) return;
+    newBookingDate = ans.newBookingDate;
+    newSlotStarts = ans.slots.split(',').map(x => x.trim()).filter(Boolean);
+    if (!newSlotStarts.length) {
+      sbToast('Vui lòng nhập ít nhất một khung giờ hợp lệ.', { type: 'warning' });
+      return;
+    }
+  } else if (resolution === 'CANCEL_FULL_REFUND') {
+    const ok = await sbConfirm({
+      title: 'Hủy đơn & hoàn 100% tiền cọc',
+      message: `Xác nhận hủy đơn ${bookingId} do bảo trì sân và hoàn lại 100% tiền đã thanh toán cho khách?`,
+      confirmText: 'Hủy & hoàn 100%',
+      cancelText: 'Quay lại',
+      danger: true
+    });
+    if (!ok) return;
   }
-  const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, { method: 'POST', headers: getStaffPosHeaders(), body: JSON.stringify({ bookingId, resolution, newCourtId, newBookingDate, newSlotStarts }) });
-  const body = await res.json(); if (!res.ok || !body.success) alert(body.message || 'Không thể xử lý đơn bị ảnh hưởng'); else { alert('Đã xử lý đơn đặt theo phương án đã chọn.'); const item = body.data.affectedBookings?.find(x => x.bookingId === bookingId); if (item) renderAffectedBookings(body.data.affectedBookings); }
+
+  try {
+    const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, {
+      method: 'POST',
+      headers: getStaffPosHeaders(),
+      body: JSON.stringify({ bookingId, resolution, newCourtId, newBookingDate, newSlotStarts })
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể xử lý đơn bị ảnh hưởng.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã xử lý đơn đặt bị ảnh hưởng theo phương án đã chọn.', { type: 'success' });
+    const item = body.data.affectedBookings?.find(x => x.bookingId === bookingId);
+    if (item) renderAffectedBookings(body.data.affectedBookings);
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
 }
 
 async function loadSystemHealth() {
@@ -310,6 +1043,78 @@ async function loadSystemHealth() {
 }
 
 let analyticsRequestActive = false;
+let latestUnifiedReport = null;
+
+function exportAnalyticsCsv() {
+  if (!latestUnifiedReport) {
+    sbToast('Chưa có dữ liệu báo cáo tháng để xuất CSV.', { type: 'warning' });
+    return;
+  }
+  const r = latestUnifiedReport;
+  const rows = [
+    ['Ngày', 'Doanh thu Đặt sân (VNĐ)', 'Lệ phí Giải đấu (VNĐ)', 'Học phí Khóa học (VNĐ)', 'Tổng Doanh thu (VNĐ)', 'Hoàn tiền (VNĐ)']
+  ];
+  (r.daily || []).forEach(d => {
+    rows.push([d.day, d.bookingRevenueVnd, d.tournamentRevenueVnd, d.courseRevenueVnd, d.totalRevenueVnd, d.refundVnd]);
+  });
+  rows.push(['TỔNG CỘNG', r.bookingRevenueVnd, r.tournamentRevenueVnd, r.courseRevenueVnd, r.totalRevenueVnd, r.totalRefundVnd]);
+  const csv = '\uFEFF' + rows.map(line => line.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `playcourt-doanh-thu-${r.facilityId || 'ALL'}-${r.month || 'thang'}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  sbToast('Đã xuất báo cáo doanh thu CSV thành công.', { type: 'success' });
+}
+
+function renderUnifiedRevenueBreakdown(u) {
+  const box = $('#unifiedRevenueBreakdown');
+  const netBadge = $('#unifiedNetBadge');
+  if (!box || !u) return;
+  const total = Math.max(1, Number(u.totalRevenueVnd) || 0);
+  const bPct = Math.round(((Number(u.bookingRevenueVnd) || 0) / total) * 100);
+  const tPct = Math.round(((Number(u.tournamentRevenueVnd) || 0) / total) * 100);
+  const cPct = Math.max(0, 100 - bPct - tPct);
+  if (netBadge) {
+    netBadge.textContent = `Thực thu: ${(Number(u.netRevenueVnd) || 0).toLocaleString('vi-VN')}đ`;
+  }
+  const hasAny = (Number(u.totalRevenueVnd) || 0) > 0;
+  box.innerHTML = `
+    <div class="h-3 w-full overflow-hidden rounded-full bg-slate-100 flex">
+      ${hasAny ? `
+        <div class="bg-emerald-500 h-full" style="width:${bPct}%" title="Đặt sân: ${bPct}%"></div>
+        <div class="bg-amber-500 h-full" style="width:${tPct}%" title="Giải đấu: ${tPct}%"></div>
+        <div class="bg-sky-500 h-full" style="width:${cPct}%" title="Khóa học: ${cPct}%"></div>` : ''}
+    </div>
+    <div class="grid gap-3 sm:grid-cols-3">
+      <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+        <div class="flex items-center justify-between text-emerald-800 font-bold">
+          <span>● Đặt sân trực tuyến &amp; quầy</span><span>${hasAny ? `${bPct}%` : '0%'}</span>
+        </div>
+        <div class="mt-1 text-base font-extrabold text-slate-900 tabular-nums">${(Number(u.bookingRevenueVnd) || 0).toLocaleString('vi-VN')}đ</div>
+        <div class="text-[11px] text-slate-500">${u.bookingCount || 0} đơn · Hoàn ${(Number(u.bookingRefundVnd) || 0).toLocaleString('vi-VN')}đ</div>
+      </div>
+      <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+        <div class="flex items-center justify-between text-amber-800 font-bold">
+          <span>● Lệ phí Giải đấu</span><span>${hasAny ? `${tPct}%` : '0%'}</span>
+        </div>
+        <div class="mt-1 text-base font-extrabold text-slate-900 tabular-nums">${(Number(u.tournamentRevenueVnd) || 0).toLocaleString('vi-VN')}đ</div>
+        <div class="text-[11px] text-slate-500">${u.tournamentCount || 0} đội nộp phí · Hoàn ${(Number(u.tournamentRefundVnd) || 0).toLocaleString('vi-VN')}đ</div>
+      </div>
+      <div class="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+        <div class="flex items-center justify-between text-sky-800 font-bold">
+          <span>● Học phí Khóa học</span><span>${hasAny ? `${cPct}%` : '0%'}</span>
+        </div>
+        <div class="mt-1 text-base font-extrabold text-slate-900 tabular-nums">${(Number(u.courseRevenueVnd) || 0).toLocaleString('vi-VN')}đ</div>
+        <div class="text-[11px] text-slate-500">${u.courseCount || 0} học viên nộp phí · Hoàn ${(Number(u.courseRefundVnd) || 0).toLocaleString('vi-VN')}đ</div>
+      </div>
+    </div>`;
+}
+
 async function loadAnalyticsFromApi() {
   if (analyticsRequestActive) return;
   analyticsRequestActive = true;
@@ -317,30 +1122,61 @@ async function loadAnalyticsFromApi() {
   const month = ($('#statsMonth')?.value || new Date().toISOString().slice(0, 7));
   const facilities = facility === 'ALL' ? ['FAC01', 'FAC02'] : [facility];
   try {
-    const results = await Promise.all(facilities.map(async id => {
-      const [revRes, usageRes] = await Promise.all([
-        fetch(`/api/v1/owner/stats/revenue?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() }),
-        fetch(`/api/v1/owner/stats/usage?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() })
-      ]);
-      const [revBody, usageBody] = await Promise.all([revRes.json(), usageRes.json()]);
-      if (!revRes.ok || !usageRes.ok || !revBody.success || !usageBody.success) throw new Error(revBody.message || usageBody.message || 'Không tải được thống kê');
-      return { revenue: revBody.data || [], usage: usageBody.data || [] };
-    }));
+    const [unifiedRes, ...results] = await Promise.all([
+      fetch(`/api/v1/owner/stats/unified-revenue?facilityId=${encodeURIComponent(facility)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() })
+        .then(r => r.json()).catch(() => null),
+      ...facilities.map(async id => {
+        const [revRes, usageRes] = await Promise.all([
+          fetch(`/api/v1/owner/stats/revenue?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() }),
+          fetch(`/api/v1/owner/stats/usage?facilityId=${encodeURIComponent(id)}&month=${encodeURIComponent(month)}`, { headers: getStaffPosHeaders() })
+        ]);
+        const [revBody, usageBody] = await Promise.all([revRes.json(), usageRes.json()]);
+        if (!revRes.ok || !usageRes.ok || !revBody.success || !usageBody.success) throw new Error(revBody.message || usageBody.message || 'Không tải được thống kê');
+        return { revenue: revBody.data || [], usage: usageBody.data || [] };
+      })
+    ]);
+    const unified = unifiedRes && unifiedRes.success ? unifiedRes.data : null;
+    latestUnifiedReport = unified;
+    if (unified) renderUnifiedRevenueBreakdown(unified);
+
     const revenues = results.flatMap(x => x.revenue), usage = results.flatMap(x => x.usage);
-    const total = revenues.reduce((s, x) => s + (x.revenueVnd || 0), 0);
-    const refunds = revenues.reduce((s, x) => s + (x.refundVnd || 0), 0);
+    const total = unified ? (unified.totalRevenueVnd || 0) : revenues.reduce((s, x) => s + (x.revenueVnd || 0), 0);
+    const refunds = unified ? (unified.totalRefundVnd || 0) : revenues.reduce((s, x) => s + (x.refundVnd || 0), 0);
     const count = revenues.reduce((s, x) => s + (x.bookingCount || 0), 0);
     const booked = usage.reduce((s, x) => s + (x.bookedSlots || 0), 0);
-    if ($('#kpi')) $('#kpi').innerHTML = [['Tổng doanh thu', `${total.toLocaleString('vi-VN')}đ`, 'Doanh thu ghi nhận trong tháng'], ['Tổng hoàn tiền', `${refunds.toLocaleString('vi-VN')}đ`, 'Hoàn cọc khi hủy đơn'], ['Tổng số đơn đặt', `${count} đơn`, 'Đơn đã xác nhận'], ['Khung giờ đã đặt', `${booked} khung`, 'Tổng lượt sử dụng theo giờ']].map(k => `<div class="card"><div class="text-xs text-slate-500">${k[0]}</div><div class="mt-1 text-2xl font-bold">${k[1]}</div><div class="mt-1 text-xs text-emerald-700">${k[2]}</div></div>`).join('');
+    if ($('#kpi')) $('#kpi').innerHTML = [
+      ['Tổng doanh thu hợp nhất', `${total.toLocaleString('vi-VN')}đ`, 'Đặt sân + Giải đấu + Khóa học'],
+      ['Tổng hoàn tiền', `${refunds.toLocaleString('vi-VN')}đ`, 'Hoàn cọc / lệ phí / học phí'],
+      ['Tổng số đơn đặt sân', `${count} đơn`, `${unified ? `${(unified.tournamentCount || 0) + (unified.courseCount || 0)} lượt giải & khóa học` : 'Đơn đã xác nhận'}`],
+      ['Khung giờ đã đặt', `${booked} khung`, 'Tổng lượt sử dụng theo giờ']
+    ].map(k => `<div class="card"><div class="text-xs text-slate-500">${k[0]}</div><div class="mt-1 text-2xl font-bold tabular-nums">${k[1]}</div><div class="mt-1 text-xs text-emerald-700">${k[2]}</div></div>`).join('');
+    const [yrNum, moNum] = month.split('-').map(Number);
+    const daysInMonth = (yrNum && moNum) ? new Date(yrNum, moNum, 0).getDate() : 30;
     if ($('#revAxis')) {
-      const mm = (month.split('-')[1] || '').padStart(2, '0');
+      const mm = String(moNum || '').padStart(2, '0');
       const suffix = mm ? `/${mm}` : '';
-      $('#revAxis').innerHTML = ['01', '10', '20', '30'].map(d => `<span>${d}${suffix}</span>`).join('');
+      $('#revAxis').innerHTML = ['01', '10', '20', String(daysInMonth).padStart(2, '0')].map(d => `<span>${d}${suffix}</span>`).join('');
     }
     if ($('#rev')) {
-      const days = new Map(); revenues.forEach(x => days.set(String(x.day), (days.get(String(x.day)) || 0) + (x.revenueVnd || 0)));
-      const values = [...days.values()], max = Math.max(1, ...values);
-      $('#rev').innerHTML = values.map((v, i) => `<div class="flex-1 rounded-t-md bg-emerald-500" style="height:${Math.max(2, v / max * 100)}%" title="${v.toLocaleString('vi-VN')}đ"></div>`).join('');
+      const byDay = new Map();
+      if (unified && Array.isArray(unified.daily) && unified.daily.length) {
+        unified.daily.forEach(d => byDay.set(String(d.day), (byDay.get(String(d.day)) || 0) + (d.totalRevenueVnd || 0)));
+      } else {
+        revenues.forEach(x => byDay.set(String(x.day), (byDay.get(String(x.day)) || 0) + (x.revenueVnd || 0)));
+      }
+      const series = Array.from({ length: daysInMonth }, (_, idx) => {
+        const dd = String(idx + 1).padStart(2, '0');
+        const iso = `${month}-${dd}`;
+        return { iso, label: `${dd}/${String(moNum || '').padStart(2, '0')}/${yrNum || ''}`, value: byDay.get(iso) || 0 };
+      });
+      const max = Math.max(1, ...series.map(s => s.value));
+      $('#rev').innerHTML = series.map(s => {
+        const cls = s.value > 0
+          ? 'flex-1 rounded-t-md bg-emerald-500 hover:bg-emerald-600 transition-colors'
+          : 'flex-1 rounded-t-sm bg-slate-200/80';
+        const pct = s.value > 0 ? Math.max(4, (s.value / max) * 100) : 2;
+        return `<div class="${cls}" style="height:${pct}%" title="${s.label}: ${s.value.toLocaleString('vi-VN')}đ"></div>`;
+      }).join('');
     }
     if ($('#hrs')) {
       const hours = new Map(); usage.forEach(x => hours.set(x.hour, (hours.get(x.hour) || 0) + (x.bookedSlots || 0)));

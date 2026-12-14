@@ -14,6 +14,14 @@ public final class UserContext {
         return current().userId();
     }
 
+    public static String getCurrentUserIdOrNull() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
+                && attrs.getRequest().getAttribute(AUTHENTICATED_USER) instanceof AuthenticatedUser user) {
+            return user.userId();
+        }
+        return null;
+    }
+
     public static String getCurrentRole() {
         return current().role();
     }

@@ -16,6 +16,7 @@ public class BookingDocument {
     private String code;            // BK-20261120-0001
     private String facilityId;
     private String courtId;
+    private List<String> lockedCourtIds; // Toàn bộ mã sân bị khóa (gồm sân ghép + các sân con nếu có)
     private String sportCode;
     private String userId;
     private String createdBy;
@@ -30,6 +31,7 @@ public class BookingDocument {
     private PolicySnapshot policySnapshot;
     private Instant holdExpiresAt;
     private Instant checkedInAt;
+    private Instant paymentOverdueAt;
     private NoShowInfo noShow;
     private CancelInfo cancel;
     private String rescheduledFrom;
@@ -151,6 +153,8 @@ public class BookingDocument {
     public void setFacilityId(String facilityId) { this.facilityId = facilityId; }
     public String getCourtId() { return courtId; }
     public void setCourtId(String courtId) { this.courtId = courtId; }
+    public List<String> getLockedCourtIds() { return lockedCourtIds; }
+    public void setLockedCourtIds(List<String> lockedCourtIds) { this.lockedCourtIds = lockedCourtIds; }
     public String getSportCode() { return sportCode; }
     public void setSportCode(String sportCode) { this.sportCode = sportCode; }
     public String getUserId() { return userId; }
@@ -179,6 +183,8 @@ public class BookingDocument {
     public void setHoldExpiresAt(Instant holdExpiresAt) { this.holdExpiresAt = holdExpiresAt; }
     public Instant getCheckedInAt() { return checkedInAt; }
     public void setCheckedInAt(Instant checkedInAt) { this.checkedInAt = checkedInAt; }
+    public Instant getPaymentOverdueAt() { return paymentOverdueAt; }
+    public void setPaymentOverdueAt(Instant paymentOverdueAt) { this.paymentOverdueAt = paymentOverdueAt; }
     public NoShowInfo getNoShow() { return noShow; }
     public void setNoShow(NoShowInfo noShow) { this.noShow = noShow; }
     public CancelInfo getCancel() { return cancel; }

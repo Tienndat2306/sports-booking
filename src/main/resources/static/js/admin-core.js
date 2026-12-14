@@ -22,6 +22,14 @@ const adminPages = [
     desc: 'Tiếp nhận khách check-in, thanh toán tại quầy và điều phối sân trực tiếp'
   },
   {
+    id: 'programs',
+    label: 'Giải đấu & Khóa học',
+    icon: 'award',
+    roles: ['OWNER', 'ADMIN'],
+    title: 'Quản lý Giải đấu & Khóa học thể thao',
+    desc: 'Tạo giải đấu, duyệt đội đăng ký, trao giải thưởng Top đầu và quản lý các khóa huấn luyện'
+  },
+  {
     id: 'admin',
     label: 'Cơ sở & Quản trị',
     icon: 'building-2',
@@ -32,6 +40,21 @@ const adminPages = [
 ];
 
 let currentAdminRole = '';
+
+function toggleAdminSidebar() {
+  const sidebar = document.getElementById('adminSidebar');
+  const backdrop = document.getElementById('pcAdminDrawerBackdrop');
+  if (!sidebar) return;
+  const open = sidebar.classList.toggle('pc-drawer-open');
+  if (backdrop) backdrop.classList.toggle('show', open);
+}
+
+function closeAdminSidebar() {
+  const sidebar = document.getElementById('adminSidebar');
+  const backdrop = document.getElementById('pcAdminDrawerBackdrop');
+  if (sidebar) sidebar.classList.remove('pc-drawer-open');
+  if (backdrop) backdrop.classList.remove('show');
+}
 
 function renderAdminNav() {
   const navEl = $('#nav');
@@ -47,7 +70,7 @@ function renderAdminNav() {
     const iconColor = isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-600';
     const bAttr = bTab ? ` data-btab="${bTab}"` : '';
     return `
-      <a href="${href}" data-p="${pId}"${bAttr} class="group rounded-xl py-2 px-3 flex items-center gap-2.5 text-sm transition cursor-pointer ${activeClass}">
+      <a href="${href}" data-p="${pId}"${bAttr} onclick="closeAdminSidebar()" class="group rounded-xl py-2.5 px-3 flex items-center gap-2.5 text-sm transition cursor-pointer ${activeClass}">
         <i data-lucide="${icon}" class="h-4 w-4 shrink-0 ${iconColor}"></i>
         <span class="truncate">${label}</span>
       </a>
@@ -63,7 +86,7 @@ function renderAdminNav() {
   })).join('');
 
   if (bTabs.length) {
-    html += `<div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 pt-2.5 pb-1">Quản trị &amp; Cấu hình</div>`;
+    html += `<div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2.5 pt-3 pb-1">Quản trị &amp; Cấu hình</div>`;
     html += bTabs.map(t => {
       const subItems = Array.isArray(t.items) ? t.items : [t.id];
       return renderLink({
@@ -100,6 +123,7 @@ function routeAdmin() {
   const initialTab = window.INITIAL_TAB || 'dash';
   const h = location.hash.slice(1) || initialTab;
   document.body.dataset.view = h;
+  closeAdminSidebar();
 
   document.querySelectorAll('.scr').forEach(s => s.classList.toggle('show', s.id === h));
 
@@ -137,11 +161,16 @@ function routeAdmin() {
     if ($('#pageHeaderDesc')) $('#pageHeaderDesc').textContent = page.desc;
   }
 
+  if (h === 'programs' && typeof renderAdminPrograms === 'function') {
+    renderAdminPrograms();
+  }
+
   scrollTo(0, 0);
   if (window.lucide) lucide.createIcons();
 }
 
 window.addEventListener('hashchange', routeAdmin);
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeAdminSidebar(); });
 
 function openModal(id) {
   const el = $('#' + id);

@@ -1022,7 +1022,7 @@
         address: { street, district, city },
         longitude,
         latitude,
-        hours: { open, close, slotMinutes: 60 },
+        hours: { open, close, slotMinutes: editingFac?.hours?.slotMinutes === 30 ? 30 : 60 },
         sports,
         status
       };

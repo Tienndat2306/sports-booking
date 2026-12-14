@@ -3,52 +3,86 @@
 <body>
 <!-- [Module 4] Thống kê Doanh thu, Hiệu suất & Nhật ký Kiểm toán (UC20, UC26) -->
 <section th:fragment="dashboardAnalyticsSection" id="dash" class="scr">
-  <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <span class="tag bg-emerald-50 text-emerald-700">Thống kê kinh doanh</span>
-      <h1 class="mt-1 text-2xl font-bold">Thống kê Doanh thu & Hiệu suất sân</h1>
+      <span class="tag bg-emerald-50 border border-emerald-200 text-emerald-700">Thống kê kinh doanh</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Thống kê Doanh thu &amp; Hiệu suất sân</h1>
     </div>
-    <div class="flex gap-2">
-      <select id="statsFacility" class="in !w-auto" onchange="loadAnalyticsFromApi()">
-        <option value="ALL">Tất cả cơ sở (FAC01 & FAC02)</option>
-        <option value="FAC01">FAC01 – Tân Phú</option>
-        <option value="FAC02">FAC02 – Tân Bình</option>
+    <div class="flex flex-wrap gap-2">
+      <select id="statsFacility" class="in !w-auto font-semibold cursor-pointer" onchange="loadAnalyticsFromApi()">
+        <option value="ALL">Tất cả cơ sở (FAC01 &amp; FAC02)</option>
+        <option value="FAC01">FAC01 – PlayCourt Tân Phú</option>
+        <option value="FAC02">FAC02 – PlayCourt Tân Bình</option>
       </select>
-      <input id="statsMonth" type="month" class="in !w-auto" onchange="loadAnalyticsFromApi()">
+      <input id="statsMonth" type="month" class="in !w-auto font-semibold cursor-pointer" onchange="loadAnalyticsFromApi()">
+      <button type="button" class="btn2 !py-2 !px-3 text-xs" onclick="exportAnalyticsCsv()">
+        <i data-lucide="download" class="h-3.5 w-3.5"></i>
+        <span>Xuất CSV</span>
+      </button>
     </div>
   </div>
 
-  <!-- 4 KPI từ bảng counter revenue_daily -->
+  <!-- 4 KPI tổng hợp -->
   <div class="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4" id="kpi"></div>
+
+  <!-- Cơ cấu doanh thu hợp nhất 3 nguồn (Đặt sân · Giải đấu · Khóa học) -->
+  <div class="card mt-5 space-y-3" id="unifiedRevenueCard">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+      <b class="flex items-center gap-2 text-slate-900">
+        <span class="grid h-7 w-7 place-items-center rounded-lg bg-sky-50 text-sky-600">
+          <i data-lucide="pie-chart" class="h-4 w-4"></i>
+        </span>
+        <span>Cơ cấu Doanh thu 3 nguồn (Đặt sân · Giải đấu · Khóa học)</span>
+      </b>
+      <span id="unifiedNetBadge" class="tag bg-emerald-50 border border-emerald-200 text-emerald-700">Thực thu: —</span>
+    </div>
+    <div id="unifiedRevenueBreakdown" class="space-y-3 text-xs text-slate-500">Đang tải cơ cấu doanh thu…</div>
+  </div>
 
   <!-- 2 Biểu đồ Doanh thu và Giờ cao điểm -->
   <div class="mt-5 grid gap-5 md:grid-cols-2">
     <div class="card">
-      <div class="flex items-center justify-between">
-        <b class="text-slate-800">Doanh thu theo ngày trong tháng</b>
-        <span class="text-xs text-slate-400">Đơn vị: VNĐ</span>
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <b class="flex items-center gap-2 text-slate-900">
+          <span class="grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-emerald-600">
+            <i data-lucide="trending-up" class="h-4 w-4"></i>
+          </span>
+          <span>Doanh thu theo ngày trong tháng</span>
+        </b>
+        <span class="text-xs font-medium text-slate-400">Đơn vị: VNĐ</span>
       </div>
-      <div class="mt-4 flex h-40 items-end gap-1.5" id="rev"></div>
-      <div class="mt-2 flex justify-between text-xs text-slate-400" id="revAxis"><span>01</span><span>10</span><span>20</span><span>30</span></div>
+      <div class="mt-4 flex h-44 items-end gap-1.5" id="rev"></div>
+      <div class="mt-2.5 flex justify-between text-xs font-medium text-slate-400" id="revAxis"><span>01</span><span>10</span><span>20</span><span>30</span></div>
     </div>
     <div class="card">
-      <div class="flex items-center justify-between">
-        <b class="text-slate-800">Mật độ đặt sân theo khung giờ</b>
-        <span class="text-xs text-emerald-700 font-semibold">Cao điểm: 17h – 21h</span>
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <b class="flex items-center gap-2 text-slate-900">
+          <span class="grid h-7 w-7 place-items-center rounded-lg bg-amber-50 text-amber-600">
+            <i data-lucide="bar-chart-2" class="h-4 w-4"></i>
+          </span>
+          <span>Mật độ đặt sân theo khung giờ</span>
+        </b>
+        <span class="tag bg-emerald-50 text-emerald-700">Cao điểm: 17h – 21h</span>
       </div>
-      <div class="mt-4 flex h-40 items-end gap-1" id="hrs"></div>
-      <div class="mt-2 flex justify-between text-xs text-slate-400"><span>05h</span><span>09h</span><span>13h</span><span>17h (Cao điểm)</span><span>21h</span></div>
+      <div class="mt-4 flex h-44 items-end gap-1" id="hrs"></div>
+      <div class="mt-2.5 flex justify-between text-xs font-medium text-slate-400"><span>05h</span><span>09h</span><span>13h</span><span>17h (Cao điểm)</span><span>21h</span></div>
     </div>
   </div>
 
   <!-- Liên kết nhanh tới tab Nhật ký kiểm toán thật -->
-  <div class="card mt-5 flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h3 class="font-bold text-slate-800">Nhật ký kiểm toán hệ thống</h3>
-      <p class="text-xs text-slate-500">Tra cứu toàn bộ thao tác đăng nhập, đặt sân, thanh toán và thay đổi dữ liệu theo thời gian thực</p>
+  <div class="card mt-5 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-white to-emerald-50/40">
+    <div class="flex items-center gap-3">
+      <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-900 text-emerald-400">
+        <i data-lucide="file-clock" class="h-5 w-5"></i>
+      </span>
+      <div>
+        <h3 class="font-bold text-slate-900">Nhật ký hoạt động hệ thống</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Tra cứu toàn bộ thao tác đăng nhập, đặt sân, thanh toán và thay đổi dữ liệu theo thời gian thực</p>
+      </div>
     </div>
     <button type="button" class="btn2 text-xs" onclick="go('admin'); if (typeof window.sbOpenAdminTab === 'function') window.sbOpenAdminTab('audit');">
-      Mở Nhật ký kiểm toán →
+      <span>Mở Nhật ký hoạt động</span>
+      <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
     </button>
   </div>
 </section>

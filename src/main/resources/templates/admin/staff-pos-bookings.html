@@ -1,35 +1,74 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org">
 <body>
-<!-- [Module 2 & 4] Quầy nhân viên trực sân - Staff POS (UC11, UC14, UC22, UC23) -->
+<!-- [Module 2 & 4] Quầy nhân viên trực sân - Staff POS (UC11, UC14, UC15, UC22, UC23) -->
 <section th:fragment="staffPosSection" id="staff" class="scr">
-  <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <span class="tag bg-emerald-50 text-emerald-700">Trực quầy</span>
-      <h1 class="mt-1 text-2xl font-bold">Quầy điều hành trực sân</h1>
+      <span class="tag bg-emerald-50 border border-emerald-200 text-emerald-700">Trực quầy</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Quầy điều hành trực sân (POS)</h1>
     </div>
-    <button class="btn" onclick="openModal('walkinModal')"><i data-lucide="user-plus" class="h-4 w-4"></i>+ Đặt hộ tại quầy</button>
+    <button type="button" class="btn" onclick="openWalkinModal()"><i data-lucide="user-plus" class="h-4 w-4"></i>Đặt hộ tại quầy</button>
   </div>
 
-  <!-- Cảnh báo đơn quá hạn ân hạn -->
-  <div class="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" id="noshowBanner">
+  <!-- Cảnh báo đơn thật quá hạn ân hạn 15 phút (ẩn mặc định, tự hiện khi có đơn quá giờ chưa Check-in) -->
+  <div class="hidden mt-4 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50/70 p-4 text-sm text-amber-950 shadow-sm" id="noshowBanner">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5">
-        <i data-lucide="alert-triangle" class="h-5 w-5 text-amber-700"></i>
+      <div class="flex items-center gap-3">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
+          <i data-lucide="alert-triangle" class="h-5 w-5"></i>
+        </span>
         <div>
-          <b>Cảnh báo khách chưa check-in quá 15 phút:</b>
-          <div class="text-xs">Đơn <b>BK-20261120-0003</b> · Khách: <b>Phạm Minh Dũng (0901000004)</b> · Sân FAC01-FB-02 (Khung 17:00) chưa Check-in.</div>
+          <b class="font-bold" id="noshowBannerTitle">Cảnh báo khách chưa check-in quá 15 phút:</b>
+          <div class="text-xs text-amber-900 mt-0.5" id="noshowBannerDetail"></div>
         </div>
       </div>
-      <div class="flex gap-2">
-        <button class="btn2 !py-1.5 text-xs" onclick="handleNoShow(true)">Miễn trừ & Hoàn cọc</button>
-        <button class="btn !bg-rose-600 hover:!bg-rose-700 !py-1.5 text-xs" onclick="handleNoShow(false)">Đánh dấu Không đến (NO_SHOW)</button>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="btn2 !py-1.5 text-xs" onclick="dismissNoShowBanner()">Ẩn nhắc nhở</button>
+        <button type="button" id="noshowBannerActionBtn" class="btn !bg-rose-600 !bg-none hover:!bg-rose-700 !py-1.5 text-xs" onclick="handleOverdueBannerNoShow()">Đánh dấu Không đến</button>
       </div>
     </div>
   </div>
 
-  <div class="mt-4 flex flex-wrap gap-3">
-    <input id="staffSearch" class="in max-w-md" placeholder="Tìm theo mã đơn (BK-...) hoặc SĐT khách (0901...)" oninput="renderStaffTable()">
+  <!-- Thông báo thời gian thực: Đến giờ nhận sân · Sắp hết hạn thu tiền (1 tiếng sau giờ ra sân) · Quá hạn thu tiền -->
+  <div id="posTimeAlerts" class="hidden mt-3 space-y-2.5"></div>
+
+  <!-- Bộ lọc Quầy POS: Tìm kiếm, Điều hướng ngày (mặc định Hôm nay) & Trạng thái -->
+  <div class="card !p-4 mt-4 space-y-3">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <div class="relative flex-1 min-w-[220px] max-w-md">
+        <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"></i>
+        <input id="staffSearch" class="in !pl-9" placeholder="Tìm theo mã đơn (BK-...), tên hoặc SĐT khách" oninput="renderStaffTable()">
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+          <button type="button" id="staffPrevDayBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Ngày trước" aria-label="Ngày trước" onclick="shiftStaffBookingDay(-1)">
+            <i data-lucide="chevron-left" class="h-4 w-4"></i>
+          </button>
+          <input id="staffBookingDay" type="date" aria-label="Chọn ngày xem lịch trực sân" class="border-x border-slate-100 bg-transparent px-2.5 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer" onchange="onStaffBookingDayChange()">
+          <button type="button" id="staffNextDayBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Ngày sau" aria-label="Ngày sau" onclick="shiftStaffBookingDay(1)">
+            <i data-lucide="chevron-right" class="h-4 w-4"></i>
+          </button>
+        </div>
+        <button type="button" id="staffTodayBtn" class="btn2 !py-2 !px-3 text-xs" onclick="setStaffBookingDayToday()">Hôm nay</button>
+        <button type="button" class="btn2 !py-2 !px-2.5 text-xs" onclick="loadStaffBookings()">
+          <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+          <span>Tải lại</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5" id="staffStatusFilters">
+        <button type="button" class="chip on" data-status="ALL" onclick="filterStaffStatus('ALL', this)">Tất cả</button>
+        <button type="button" class="chip" data-status="CONFIRMED" onclick="filterStaffStatus('CONFIRMED', this)">Chờ check-in</button>
+        <button type="button" class="chip" data-status="CHECKED_IN" onclick="filterStaffStatus('CHECKED_IN', this)">Đã nhận sân</button>
+        <button type="button" class="chip" data-status="COMPLETED" onclick="filterStaffStatus('COMPLETED', this)">Hoàn thành</button>
+        <button type="button" class="chip" data-status="NO_SHOW" onclick="filterStaffStatus('NO_SHOW', this)">Không đến</button>
+        <button type="button" class="chip" data-status="CANCELED" onclick="filterStaffStatus('CANCELED', this)">Đã hủy</button>
+      </div>
+      <div id="staffPosDaySummary" class="text-xs font-semibold text-slate-600"></div>
+    </div>
   </div>
 
   <div class="card mt-4 overflow-x-auto">
@@ -38,7 +77,7 @@
         <tr>
           <th>Mã đơn</th>
           <th>Khách hàng</th>
-          <th>Sân & Ngày</th>
+          <th>Sân &amp; Ngày</th>
           <th>Khung giờ</th>
           <th>Nguồn</th>
           <th>Thanh toán</th>

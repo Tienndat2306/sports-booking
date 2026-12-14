@@ -48,6 +48,7 @@ import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
 import com.huit.sportsbooking.repository.mongo.UserMongoRepository;
 import com.huit.sportsbooking.repository.redis.RedisLuaExecutor;
 import com.huit.sportsbooking.service.account.AuditService;
+import com.huit.sportsbooking.service.program.ProgramScheduleBlocker;
 import org.springframework.beans.factory.annotation.Autowired;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -60,6 +61,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +82,8 @@ public class BookingServiceImpl implements BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingServiceImpl.class);
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter VN_DATE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")
+            .withZone(IdGenerator.VN_ZONE);
     private static final Duration SCHEDULE_CACHE_TTL = Duration.ofSeconds(60);
     private static final LocalTime DEFAULT_OPEN = LocalTime.of(5, 0);
     private static final LocalTime DEFAULT_CLOSE = LocalTime.of(22, 0);
@@ -88,9 +92,14 @@ public class BookingServiceImpl implements BookingService {
     private static final int MAX_ADVANCE_BOOKING_DAYS = 30;
     private static final int DEFAULT_DEPOSIT_PERCENT = 30;
     private static final int DEFAULT_GRACE_MINUTES = 15;
+    static final int CHECKIN_EARLY_MINUTES = 30;
+    static final int POST_PLAY_PAYMENT_WINDOW_MINUTES = 60;
     private static final int HOLD_RATE_LIMIT_WINDOW_SECONDS = 60;
     private static final long HOLD_RATE_LIMIT_MAX_REQUESTS = 10;
     private static final long PAYMENT_IDEMPOTENCY_TTL_SECONDS = 86_400L;
+
+    @Autowired(required = false)
+    private ProgramScheduleBlocker programScheduleBlocker;
 
     private final CourtMongoRepository courtRepo;
     private final FacilityMongoRepository facilityRepo;
@@ -216,9 +225,21 @@ public class BookingServiceImpl implements BookingService {
             }
         }
 
-        // 3. Phủ trạng thái HELD thời gian thực từ khóa sb:hold:{<court>:<day>}:<HH:mm>
+        // 3. Phủ trạng thái HELD thời gian thực từ khóa sb:hold:{<court>:<day>}:<HH:mm> (bao gồm sân con nếu là sân ghép)
+        List<String> scheduleCourtIds = resolveLockCourtIds(court);
         if (redisAvailable && response.getSlots() != null && !response.getSlots().isEmpty()) {
-            redisAvailable = overlayActiveHolds(courtId, dayStr, response.getSlots());
+            redisAvailable = overlayActiveHolds(scheduleCourtIds, dayStr, response.getSlots());
+        }
+
+        // 4. Phủ trạng thái PLAYING cho các khung giờ thuộc đơn đã CHECKED_IN và đang trong giờ chơi hôm nay
+        if (targetDay.equals(LocalDate.now(IdGenerator.VN_ZONE))
+                && response.getSlots() != null && !response.getSlots().isEmpty()) {
+            overlayPlayingSlots(scheduleCourtIds, dayStr, response.getSlots());
+        }
+
+        // 5. Phủ trạng thái EVENT_LOCKED cho các khung giờ thuộc Khóa học hoặc Giải đấu đang hoạt động
+        if (programScheduleBlocker != null && response.getSlots() != null && !response.getSlots().isEmpty()) {
+            overlayProgramBlockedSlots(scheduleCourtIds, targetDay, response.getSlots());
         }
 
         response.setRedisAvailable(redisAvailable);
@@ -274,8 +295,10 @@ public class BookingServiceImpl implements BookingService {
         FacilityHours hours = resolveFacilityHours(court.getFacilityId());
         validateSlotsWithinHours(normalizedSlots, hours);
 
-        // 4. Kiểm tra các khung giờ đã bị chiếm trên Cassandra (BOOKED | MAINTENANCE)
-        ensureSlotsNotOccupiedInCassandra(court.getId(), bookingDate, normalizedSlots);
+        // 4. Kiểm tra các khung giờ đã bị chiếm trên Cassandra (BOOKED | MAINTENANCE) hoặc khóa cho Khóa học / Giải đấu
+        List<String> lockCourtIds = resolveLockCourtIds(court);
+        ensureSlotsNotOccupiedInCassandra(lockCourtIds, bookingDate, normalizedSlots);
+        ensureSlotsNotBlockedByProgram(lockCourtIds, bookingDate, normalizedSlots);
 
         // 5. Tính giá & đọc chính sách cọc/giữ chỗ hiện hành
         PolicyDocument policy = policyRepo.findByFacilityIdAndCurrentTrue(court.getFacilityId()).orElse(null);
@@ -287,17 +310,21 @@ public class BookingServiceImpl implements BookingService {
         int holdSeconds = holdMinutes * 60;
 
         Instant now = Instant.now();
-        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, depositPercent, now);
+        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, hours.slotMinutes(), depositPercent, now);
 
-        // 6. Chốt giữ chỗ nguyên tử trên Redis bằng hold_slots.lua
+        // 6. Chốt giữ chỗ nguyên tử trên Redis bằng hold_slots.lua (hỗ trợ cả sân đơn và sân ghép 7 người = 3 sân 5)
         String holdId = IdGenerator.nextId("01JHOLD");
         String bookingId = IdGenerator.nextId("01JB");
         String bookingCode = IdGenerator.nextBookingCode(bookingDate);
 
-        boolean held = redisLuaExecutor.holdSlots(court.getId(), dayStr, normalizedSlots, holdId, holdSeconds);
+        boolean held = lockCourtIds.size() == 1
+                ? redisLuaExecutor.holdSlots(court.getId(), dayStr, normalizedSlots, holdId, holdSeconds)
+                : redisLuaExecutor.holdSlotsMultiCourt(lockCourtIds, dayStr, normalizedSlots, holdId, holdSeconds);
         if (!held) {
             throw new AppException(ErrorCode.SLOT_ALREADY_HELD,
-                    "Một hoặc nhiều khung giờ đã chọn đang được người khác giữ chỗ");
+                    lockCourtIds.size() > 1
+                            ? "Ít nhất 1 sân con trong tổ hợp sân ghép đang được giữ chỗ ở khung giờ này"
+                            : "Một hoặc nhiều khung giờ đã chọn đang được người khác giữ chỗ");
         }
 
         Instant expiresAt = now.plusSeconds(holdSeconds);
@@ -310,6 +337,9 @@ public class BookingServiceImpl implements BookingService {
             sessionData.put("userId", userId);
             sessionData.put("facilityId", court.getFacilityId());
             sessionData.put("courtId", court.getId());
+            if (lockCourtIds.size() > 1) {
+                sessionData.put("lockedCourtIds", String.join(",", lockCourtIds));
+            }
             sessionData.put("bookingDate", dayStr);
             sessionData.put("slotStarts", String.join(",", normalizedSlots));
             sessionData.put("expiresAt", String.valueOf(expiresAt.getEpochSecond()));
@@ -325,9 +355,12 @@ public class BookingServiceImpl implements BookingService {
                     pricing, buildPolicySnapshot(policy, depositPercent, graceMinutes),
                     expiresAt, request.getNote(), now
             );
+            if (lockCourtIds.size() > 1) {
+                booking.setLockedCourtIds(lockCourtIds);
+            }
             bookingRepo.save(booking);
         } catch (Exception e) {
-            safeReleaseRedisHold(court.getId(), dayStr, normalizedSlots, holdId);
+            safeReleaseRedisHold(lockCourtIds, dayStr, normalizedSlots, holdId);
             throw e;
         }
 
@@ -335,16 +368,18 @@ public class BookingServiceImpl implements BookingService {
         appendEventSafe(bookingId, "HOLD_CREATED", userId, null, BookingStatus.HELD.name(),
                 Map.of("holdId", holdId, "slots", String.join(",", normalizedSlots)));
 
-        sseHub.broadcastScheduleUpdate(court.getFacilityId(), Map.of(
-                "type", "SLOT_HELD",
-                "facilityId", court.getFacilityId(),
-                "courtId", court.getId(),
-                "bookingDate", dayStr,
-                "slotStarts", normalizedSlots,
-                "status", "HELD",
-                "holdId", holdId,
-                "expiresAt", expiresAt.toString()
-        ));
+        for (String affectedCourtId : lockCourtIds) {
+            sseHub.broadcastScheduleUpdate(court.getFacilityId(), Map.of(
+                    "type", "SLOT_HELD",
+                    "facilityId", court.getFacilityId(),
+                    "courtId", affectedCourtId,
+                    "bookingDate", dayStr,
+                    "slotStarts", normalizedSlots,
+                    "status", "HELD",
+                    "holdId", holdId,
+                    "expiresAt", expiresAt.toString()
+            ));
+        }
 
         HoldSlotsResponse response = new HoldSlotsResponse(
                 holdId,
@@ -390,10 +425,18 @@ public class BookingServiceImpl implements BookingService {
         String bookingDate = String.valueOf(session.getOrDefault("bookingDate", ""));
         String bookingId = String.valueOf(session.getOrDefault("bookingId", ""));
         List<String> slotStarts = parseCsvSlots(String.valueOf(session.getOrDefault("slotStarts", "")));
+        List<String> lockedCourts = parseCsvSlots(String.valueOf(session.getOrDefault("lockedCourtIds", "")));
+        if (lockedCourts.isEmpty() && !courtId.isBlank()) {
+            lockedCourts = List.of(courtId);
+        }
 
         // 1. Giải phóng khóa hold bằng release_hold.lua, xóa phiên & hàng đợi hết hạn
         if (!slotStarts.isEmpty()) {
-            redisLuaExecutor.releaseHold(courtId, bookingDate, slotStarts, holdId);
+            if (lockedCourts.size() == 1) {
+                redisLuaExecutor.releaseHold(courtId, bookingDate, slotStarts, holdId);
+            } else {
+                redisLuaExecutor.releaseHoldMultiCourt(lockedCourts, bookingDate, slotStarts, holdId);
+            }
         }
         redisTemplate.delete(sessionKey);
         redisTemplate.opsForZSet().remove(RedisKeys.QUEUE_HOLD_EXP, holdId);
@@ -422,15 +465,17 @@ public class BookingServiceImpl implements BookingService {
 
         // 3. Phát SSE realtime trả các khung giờ về trạng thái FREE
         if (!facilityId.isBlank()) {
-            sseHub.broadcastScheduleUpdate(facilityId, Map.of(
-                    "type", "SLOT_RELEASED",
-                    "facilityId", facilityId,
-                    "courtId", courtId,
-                    "bookingDate", bookingDate,
-                    "slotStarts", slotStarts,
-                    "status", "FREE",
-                    "holdId", holdId
-            ));
+            for (String affectedCourtId : lockedCourts) {
+                sseHub.broadcastScheduleUpdate(facilityId, Map.of(
+                        "type", "SLOT_RELEASED",
+                        "facilityId", facilityId,
+                        "courtId", affectedCourtId,
+                        "bookingDate", bookingDate,
+                        "slotStarts", slotStarts,
+                        "status", "FREE",
+                        "holdId", holdId
+                ));
+            }
         }
     }
 
@@ -467,6 +512,13 @@ public class BookingServiceImpl implements BookingService {
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy đơn đặt sân: " + bookingId));
         if (!BookingStatus.CHECKED_IN.name().equals(booking.getStatus())) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ có thể hoàn tất đơn đã check-in");
+        }
+        long remainingVnd = booking.getPricing() != null
+                ? Math.max(0L, booking.getPricing().getTotalVnd() - booking.getPricing().getPaidVnd())
+                : 0L;
+        if (remainingVnd > 0L) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Đơn đặt sân vẫn còn thiếu " + remainingVnd + "đ chưa thanh toán; vui lòng thu đủ tiền trước khi hoàn tất đơn");
         }
         if (booking.getEndAt() == null || booking.getEndAt().isAfter(Instant.now())) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Chỉ có thể hoàn tất đơn sau khi khung giờ chơi kết thúc");
@@ -555,13 +607,26 @@ public class BookingServiceImpl implements BookingService {
             }
 
             long totalVnd = booking.getPricing() != null ? booking.getPricing().getTotalVnd() : 0L;
-            long depositAmount = (request.getAmountVnd() != null && request.getAmountVnd() > 0)
-                    ? request.getAmountVnd()
-                    : (forceFullPrepay ? totalVnd
-                    : (booking.getPricing() != null ? booking.getPricing().getDepositVnd() : 0L));
-            if (forceFullPrepay && depositAmount < totalVnd) {
-                throw new AppException(ErrorCode.FORBIDDEN,
-                        "Tài khoản đang áp dụng yêu cầu thanh toán trước 100% giá trị đơn");
+            long policyDepositVnd = booking.getPricing() != null ? booking.getPricing().getDepositVnd() : 0L;
+            long depositAmount;
+            if (!isPrivilegedRole(actorRole)) {
+                long requiredOnlineAmount = forceFullPrepay ? totalVnd : policyDepositVnd;
+                if (request.getAmountVnd() != null && request.getAmountVnd() > 0) {
+                    if (forceFullPrepay && request.getAmountVnd() < totalVnd) {
+                        throw new AppException(ErrorCode.FORBIDDEN,
+                                "Tài khoản đang áp dụng yêu cầu thanh toán trước 100% giá trị đơn");
+                    }
+                    if (request.getAmountVnd() != requiredOnlineAmount) {
+                        throw new AppException(ErrorCode.INVALID_REQUEST,
+                                "Đặt sân trực tuyến chỉ áp dụng đặt cọc theo chính sách cơ sở ("
+                                        + requiredOnlineAmount + "đ); phần còn lại thanh toán tại quầy khi nhận sân");
+                    }
+                }
+                depositAmount = requiredOnlineAmount;
+            } else {
+                depositAmount = (request.getAmountVnd() != null && request.getAmountVnd() > 0)
+                        ? request.getAmountVnd()
+                        : policyDepositVnd;
             }
 
             LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
@@ -576,9 +641,11 @@ public class BookingServiceImpl implements BookingService {
                         depositAmount, "SUCCESS", refCode, isPrivilegedRole(actorRole) ? actorId : null, now);
             }
 
-            // Chốt từng khung giờ bằng Cassandra LWT (INSERT ... IF NOT EXISTS)
-            boolean claimed = claimSlotsAtomicallyOrRollback(
-                    booking.getCourtId(), bookingDate, booking.getSlotStarts(), booking.getId(), booking.getUserId());
+            // Chốt từng khung giờ bằng Cassandra LWT (hỗ trợ cả sân đơn và sân ghép 7 người = 3 sân 5)
+            List<String> lockCourtIds = resolveBookingLockCourtIds(booking);
+            boolean claimed = lockCourtIds.size() == 1
+                    ? claimSlotsAtomicallyOrRollback(booking.getCourtId(), bookingDate, booking.getSlotStarts(), booking.getId(), booking.getUserId())
+                    : claimSlotsAcrossCourtsOrRollback(lockCourtIds, bookingDate, booking.getSlotStarts(), booking.getId(), booking.getUserId());
 
             if (!claimed) {
                 // Tự động ghi giao dịch hoàn tiền khi LWT thất bại (NFR01)
@@ -592,7 +659,7 @@ public class BookingServiceImpl implements BookingService {
                         Map.of("paymentId", paymentId, "reason", "LWT_SLOT_TAKEN"));
 
                 if (holdId != null && !holdId.isBlank()) {
-                    safeReleaseRedisHold(booking.getCourtId(), booking.getBookingDate(), booking.getSlotStarts(), holdId);
+                    safeReleaseRedisHold(lockCourtIds, booking.getBookingDate(), booking.getSlotStarts(), holdId);
                 }
                 throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
                         "Khung giờ đã có người đặt trước; giao dịch cọc đã được hoàn tiền tự động");
@@ -603,6 +670,7 @@ public class BookingServiceImpl implements BookingService {
                 booking.getPricing().setPaidVnd(booking.getPricing().getPaidVnd() + depositAmount);
             }
             booking.setStatus(BookingStatus.CONFIRMED.name());
+            booking.setHoldExpiresAt(null);
             booking.setVersion(booking.getVersion() + 1);
             booking.setUpdatedAt(now);
             bookingRepo.save(booking);
@@ -618,6 +686,27 @@ public class BookingServiceImpl implements BookingService {
         // 3B. Thanh toán phần còn lại (BALANCE) cho đơn CONFIRMED / CHECKED_IN
         if (BookingStatus.CONFIRMED.name().equals(booking.getStatus())
                 || BookingStatus.CHECKED_IN.name().equals(booking.getStatus())) {
+            boolean isOverdueSettlement = false;
+            if (BookingStatus.CONFIRMED.name().equals(booking.getStatus())
+                    && booking.getEndAt() != null && !now.isBefore(booking.getEndAt())) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Khung giờ đặt sân đã kết thúc lúc " + VN_DATE_TIME.format(booking.getEndAt())
+                                + " và khách chưa check-in nhận sân, không thể thu tiền phần còn lại. "
+                                + "Vui lòng đánh dấu Không đến (No-Show).");
+            }
+            if (BookingStatus.CHECKED_IN.name().equals(booking.getStatus()) && booking.getEndAt() != null) {
+                Instant paymentDeadline = booking.getEndAt().plus(Duration.ofMinutes(POST_PLAY_PAYMENT_WINDOW_MINUTES));
+                if (now.isAfter(paymentDeadline)) {
+                    if (!isManagerRole(actorRole)) {
+                        throw new AppException(ErrorCode.INVALID_REQUEST,
+                                "Đơn đã quá hạn thu tiền 1 tiếng sau khi kết thúc giờ chơi (hạn chót "
+                                        + VN_DATE_TIME.format(paymentDeadline)
+                                        + "). Vui lòng báo Chủ sân hoặc Quản trị viên để xử lý đối soát thu bù quá hạn.");
+                    }
+                    isOverdueSettlement = true;
+                }
+            }
+
             long remaining = booking.getPricing() != null
                     ? Math.max(0L, booking.getPricing().getTotalVnd() - booking.getPricing().getPaidVnd())
                     : 0L;
@@ -631,7 +720,7 @@ public class BookingServiceImpl implements BookingService {
             String paymentId = IdGenerator.nextId("01JPAY");
             String refCode = (request.getRefCode() != null && !request.getRefCode().isBlank())
                     ? request.getRefCode().trim()
-                    : "BAL-" + paymentId;
+                    : (isOverdueSettlement ? "OVERDUE-BAL-" : "BAL-") + paymentId;
             LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
 
             recordDualPayment(booking, bookingDate, paymentId, "BALANCE", method,
@@ -639,13 +728,17 @@ public class BookingServiceImpl implements BookingService {
 
             if (booking.getPricing() != null) {
                 booking.getPricing().setPaidVnd(booking.getPricing().getPaidVnd() + amount);
+                if (booking.getPricing().getPaidVnd() >= booking.getPricing().getTotalVnd()) {
+                    booking.setPaymentOverdueAt(null);
+                }
             }
             booking.setUpdatedAt(now);
             bookingRepo.save(booking);
 
-            appendEventSafe(booking.getId(), "BALANCE_PAID", actorId,
+            appendEventSafe(booking.getId(), isOverdueSettlement ? "OVERDUE_BALANCE_PAID" : "BALANCE_PAID", actorId,
                     booking.getStatus(), booking.getStatus(),
-                    Map.of("paymentId", paymentId, "amountVnd", String.valueOf(amount)));
+                    Map.of("paymentId", paymentId, "amountVnd", String.valueOf(amount),
+                            "overdueSettlement", String.valueOf(isOverdueSettlement)));
 
             return new PaymentResponse(
                     paymentId, booking.getId(), booking.getCode(), booking.getStatus(),
@@ -684,7 +777,7 @@ public class BookingServiceImpl implements BookingService {
         int graceMinutes = (policy != null && policy.getGraceMinutes() > 0) ? policy.getGraceMinutes() : DEFAULT_GRACE_MINUTES;
 
         Instant now = Instant.now();
-        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, depositPercent, now);
+        BookingDocument.Pricing pricing = calculatePricing(court, bookingDate, normalizedSlots, hours.slotMinutes(), depositPercent, now);
         long paidVnd = (request.getPaidVnd() != null && request.getPaidVnd() >= 0)
                 ? request.getPaidVnd()
                 : pricing.getDepositVnd();
@@ -693,9 +786,11 @@ public class BookingServiceImpl implements BookingService {
         String bookingId = IdGenerator.nextId("01JB");
         String bookingCode = IdGenerator.nextBookingCode(bookingDate);
 
-        // Chốt khung giờ trực tiếp bằng Cassandra LWT (IF NOT EXISTS)
-        boolean claimed = claimSlotsAtomicallyOrRollback(
-                court.getId(), bookingDate, normalizedSlots, bookingId, customerUserId);
+        // Chốt khung giờ trực tiếp bằng Cassandra LWT (hỗ trợ cả sân ghép 7 người)
+        List<String> lockCourtIds = resolveLockCourtIds(court);
+        boolean claimed = lockCourtIds.size() == 1
+                ? claimSlotsAtomicallyOrRollback(court.getId(), bookingDate, normalizedSlots, bookingId, customerUserId)
+                : claimSlotsAcrossCourtsOrRollback(lockCourtIds, bookingDate, normalizedSlots, bookingId, customerUserId);
         if (!claimed) {
             throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
                     "Một hoặc nhiều khung giờ đã có người đặt hoặc đang bảo trì");
@@ -708,6 +803,9 @@ public class BookingServiceImpl implements BookingService {
                 pricing, buildPolicySnapshot(policy, depositPercent, graceMinutes),
                 null, request.getNote(), now
         );
+        if (lockCourtIds.size() > 1) {
+            booking.setLockedCourtIds(lockCourtIds);
+        }
         bookingRepo.save(booking);
 
         if (paidVnd > 0) {
@@ -752,11 +850,14 @@ public class BookingServiceImpl implements BookingService {
         LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
         List<String> slots = booking.getSlotStarts() != null ? booking.getSlotStarts() : Collections.emptyList();
 
-        // 1. Giải phóng khung giờ trên Cassandra bằng LWT (DELETE ... IF booking_id = ?)
+        // 1. Giải phóng khung giờ trên Cassandra bằng LWT (trên toàn bộ sân ghép + sân con nếu có)
         if (BookingStatus.CONFIRMED.name().equals(previousStatus)) {
-            for (String slotStr : slots) {
-                slotStateDao.releaseBookedSlot(booking.getCourtId(), bookingDate,
-                        LocalTime.parse(slotStr, HH_MM), booking.getId());
+            List<String> lockCourtIds = resolveBookingLockCourtIds(booking);
+            for (String lockedCourtId : lockCourtIds) {
+                for (String slotStr : slots) {
+                    slotStateDao.releaseBookedSlot(lockedCourtId, bookingDate,
+                            LocalTime.parse(slotStr, HH_MM), booking.getId());
+                }
             }
         }
 
@@ -871,27 +972,31 @@ public class BookingServiceImpl implements BookingService {
 
         int depositPercent = oldBooking.getPolicySnapshot() != null
                 ? oldBooking.getPolicySnapshot().getDepositPercent() : DEFAULT_DEPOSIT_PERCENT;
-        BookingDocument.Pricing newPricing = calculatePricing(newCourt, newDate, newSlots, depositPercent, now);
+        BookingDocument.Pricing newPricing = calculatePricing(newCourt, newDate, newSlots, hours.slotMinutes(), depositPercent, now);
         long carriedPaidVnd = oldBooking.getPricing() != null ? oldBooking.getPricing().getPaidVnd() : 0L;
         newPricing.setPaidVnd(carriedPaidVnd);
 
         String newBookingId = IdGenerator.nextId("01JB");
         String newBookingCode = IdGenerator.nextBookingCode(newDate);
 
-        // 1. Chốt khung giờ mới trên Cassandra bằng LWT TRƯỚC (nếu trùng thì đơn cũ vẫn nguyên vẹn)
-        boolean claimed = claimSlotsAtomicallyOrRollback(
-                newCourt.getId(), newDate, newSlots, newBookingId, oldBooking.getUserId());
+        // 1. Chốt khung giờ mới trên Cassandra bằng LWT TRƯỚC (hỗ trợ cả sân ghép 7 người)
+        List<String> newLockCourtIds = resolveLockCourtIds(newCourt);
+        boolean claimed = newLockCourtIds.size() == 1
+                ? claimSlotsAtomicallyOrRollback(newCourt.getId(), newDate, newSlots, newBookingId, oldBooking.getUserId())
+                : claimSlotsAcrossCourtsOrRollback(newLockCourtIds, newDate, newSlots, newBookingId, oldBooking.getUserId());
         if (!claimed) {
             throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
                     "Khung giờ mới đã có người đặt hoặc đang bảo trì; đơn cũ của bạn vẫn được giữ nguyên");
         }
 
-        // 2. Giải phóng khung giờ cũ trên Cassandra
+        // 2. Giải phóng khung giờ cũ trên Cassandra (cả sân ghép & sân con nếu có)
         LocalDate oldDate = LocalDate.parse(oldBooking.getBookingDate());
         List<String> oldSlots = oldBooking.getSlotStarts() != null ? oldBooking.getSlotStarts() : Collections.emptyList();
-        for (String slotStr : oldSlots) {
-            slotStateDao.releaseBookedSlot(oldBooking.getCourtId(), oldDate,
-                    LocalTime.parse(slotStr, HH_MM), oldBooking.getId());
+        for (String oldLockedCourt : resolveBookingLockCourtIds(oldBooking)) {
+            for (String slotStr : oldSlots) {
+                slotStateDao.releaseBookedSlot(oldLockedCourt, oldDate,
+                        LocalTime.parse(slotStr, HH_MM), oldBooking.getId());
+            }
         }
 
         // 3. Tạo đơn mới CONFIRMED (giữ nguyên policySnapshot & tiền đã cọc) và đóng đơn cũ
@@ -902,6 +1007,9 @@ public class BookingServiceImpl implements BookingService {
                 newPricing, oldBooking.getPolicySnapshot(), null,
                 request.getReason() != null ? request.getReason() : oldBooking.getNote(), now
         );
+        if (newLockCourtIds.size() > 1) {
+            newBooking.setLockedCourtIds(newLockCourtIds);
+        }
         newBooking.setRescheduledFrom(oldBooking.getId());
         bookingRepo.save(newBooking);
 
@@ -995,6 +1103,19 @@ public class BookingServiceImpl implements BookingService {
         }
 
         Instant now = Instant.now();
+        if (booking.getEndAt() != null && !now.isBefore(booking.getEndAt())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Khung giờ đặt sân đã kết thúc lúc " + VN_DATE_TIME.format(booking.getEndAt())
+                            + ", không thể check-in vào sân. Vui lòng đánh dấu Không đến (No-Show).");
+        }
+        if (booking.getStartAt() != null) {
+            Instant checkInOpenAt = booking.getStartAt().minus(Duration.ofMinutes(CHECKIN_EARLY_MINUTES));
+            if (now.isBefore(checkInOpenAt)) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Chưa đến giờ nhận sân (mở check-in trước giờ chơi " + CHECKIN_EARLY_MINUTES
+                                + " phút, từ " + VN_DATE_TIME.format(checkInOpenAt) + ").");
+            }
+        }
         boolean collectRemaining = request == null || request.isCollectRemaining();
         long remaining = booking.getPricing() != null
                 ? Math.max(0L, booking.getPricing().getTotalVnd() - booking.getPricing().getPaidVnd())
@@ -1033,6 +1154,21 @@ public class BookingServiceImpl implements BookingService {
                 BookingStatus.CONFIRMED.name(), BookingStatus.CHECKED_IN.name(),
                 Map.of("collectedVnd", String.valueOf(amountToCollect)));
         removeFromNoShowQueueSafe(booking.getId());
+
+        // Đẩy SSE realtime để lưới lịch sân chuyển ngay các khung giờ sang trạng thái Đang chơi (PLAYING)
+        if (booking.getFacilityId() != null && booking.getCourtId() != null
+                && booking.getBookingDate() != null
+                && booking.getSlotStarts() != null && !booking.getSlotStarts().isEmpty()) {
+            sseHub.broadcastScheduleUpdate(booking.getFacilityId(), Map.of(
+                    "type", "SLOT_PLAYING",
+                    "facilityId", booking.getFacilityId(),
+                    "courtId", booking.getCourtId(),
+                    "bookingDate", booking.getBookingDate(),
+                    "slotStarts", booking.getSlotStarts(),
+                    "status", "PLAYING",
+                    "bookingId", booking.getId()
+            ));
+        }
 
         return BookingResponse.from(booking);
     }
@@ -1115,8 +1251,36 @@ public class BookingServiceImpl implements BookingService {
     @Override
     public List<BookingResponse> getMyBookings(String userId) {
         return bookingRepo.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(booking -> !isUnconfirmedHoldRecord(booking))
                 .map(BookingResponse::from)
                 .toList();
+    }
+
+    /**
+     * Phiên giữ chỗ tạm (HELD), hết hạn giữ chỗ (EXPIRED) hoặc hủy giữ chỗ khi chưa từng xác nhận đặt sân
+     * không được tính là đơn đặt sân trong "Đơn đặt của tôi".
+     */
+    private boolean isUnconfirmedHoldRecord(BookingDocument booking) {
+        if (booking == null) {
+            return true;
+        }
+        String status = booking.getStatus();
+        if (BookingStatus.HELD.name().equals(status) || BookingStatus.EXPIRED.name().equals(status)) {
+            return true;
+        }
+        if (BookingStatus.CANCELED.name().equals(status)) {
+            if (booking.getCancel() != null
+                    && "Người dùng hủy phiên giữ chỗ".equals(booking.getCancel().getReason())) {
+                return true;
+            }
+            long paidVnd = booking.getPricing() != null ? booking.getPricing().getPaidVnd() : 0L;
+            if (booking.getHoldExpiresAt() != null
+                    && paidVnd <= 0L
+                    && !"COUNTER".equalsIgnoreCase(booking.getSource())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -1199,7 +1363,7 @@ public class BookingServiceImpl implements BookingService {
 
         // 3. Giải phóng khóa hold Redis (nếu có) & xóa cache lịch sân
         if (holdId != null && !holdId.isBlank()) {
-            safeReleaseRedisHold(booking.getCourtId(), booking.getBookingDate(), booking.getSlotStarts(), holdId);
+            safeReleaseRedisHold(resolveBookingLockCourtIds(booking), booking.getBookingDate(), booking.getSlotStarts(), holdId);
         }
         evictScheduleCache(booking.getFacilityId(), bookingDate);
 
@@ -1350,44 +1514,117 @@ public class BookingServiceImpl implements BookingService {
     }
 
     private void validateSlotsWithinHours(List<String> normalizedSlots, FacilityHours hours) {
+        LocalTime prev = null;
         for (String slotStr : normalizedSlots) {
             LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
+            if (slotTime.getMinute() % hours.slotMinutes() != 0) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Khung giờ " + slotStr + " không khớp với bước " + hours.slotMinutes() + " phút của cơ sở");
+            }
             if (slotTime.isBefore(hours.openTime())
                     || slotTime.plusMinutes(hours.slotMinutes()).isAfter(hours.closeTime())) {
                 throw new AppException(ErrorCode.INVALID_REQUEST,
                         "Khung giờ " + slotStr + " nằm ngoài giờ hoạt động của cơ sở");
             }
+            if (hours.slotMinutes() == 30 && prev != null && !prev.plusMinutes(30).equals(slotTime)) {
+                throw new AppException(ErrorCode.INVALID_REQUEST,
+                        "Các khung giờ 30 phút trong cùng một đơn đặt phải liên tiếp nhau");
+            }
+            prev = slotTime;
+        }
+        if (hours.slotMinutes() == 30 && normalizedSlots.size() * hours.slotMinutes() < 60) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Thời lượng đặt sân tối thiểu là 60 phút (ít nhất 2 khung 30 phút liên tiếp)");
         }
     }
 
-    private void ensureSlotsNotOccupiedInCassandra(String courtId, LocalDate bookingDate, List<String> slots) {
-        List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(courtId, bookingDate);
+    /**
+     * Chốt khung giờ xuyên nhiều sân (sân ghép 7 người + 3 sân 5 con) theo thứ tự courtId cố định
+     * bằng Cassandra LWT. Nếu bất kỳ (sân, khung) nào thất bại, tự động hoàn tác toàn bộ phần đã chốt.
+     */
+    boolean claimSlotsAcrossCourtsOrRollback(List<String> lockCourtIds, LocalDate bookingDate,
+                                             List<String> sortedSlots, String bookingId, String userId) {
+        List<Map.Entry<String, LocalTime>> claimed = new ArrayList<>();
+        for (String cid : lockCourtIds) {
+            for (String slotStr : sortedSlots) {
+                LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
+                boolean applied = slotStateDao.tryClaimSlot(cid, bookingDate, slotTime, bookingId, userId);
+                if (!applied) {
+                    for (Map.Entry<String, LocalTime> prev : claimed) {
+                        try {
+                            slotStateDao.releaseBookedSlot(prev.getKey(), bookingDate, prev.getValue(), bookingId);
+                        } catch (Exception ex) {
+                            log.error("Lỗi hoàn tác LWT sân [{}] khung [{}] của đơn [{}]: {}",
+                                    prev.getKey(), prev.getValue(), bookingId, ex.getMessage());
+                        }
+                    }
+                    return false;
+                }
+                claimed.add(Map.entry(cid, slotTime));
+            }
+        }
+        return true;
+    }
+
+    private List<String> resolveLockCourtIds(CourtDocument court) {
+        if (court == null || court.getId() == null) return List.of();
+        if (court.getChildCourtIds() == null || court.getChildCourtIds().isEmpty()) {
+            return List.of(court.getId());
+        }
+        Set<String> sorted = new TreeSet<>();
+        sorted.add(court.getId());
+        for (String childId : court.getChildCourtIds()) {
+            if (childId != null && !childId.isBlank()) {
+                sorted.add(childId.trim());
+            }
+        }
+        return new ArrayList<>(sorted);
+    }
+
+    private List<String> resolveBookingLockCourtIds(BookingDocument booking) {
+        if (booking == null) return List.of();
+        if (booking.getLockedCourtIds() != null && !booking.getLockedCourtIds().isEmpty()) {
+            return booking.getLockedCourtIds();
+        }
+        if (booking.getCourtId() == null) return List.of();
+        CourtDocument court = courtRepo.findById(booking.getCourtId()).orElse(null);
+        return court != null ? resolveLockCourtIds(court) : List.of(booking.getCourtId());
+    }
+
+    private void ensureSlotsNotOccupiedInCassandra(List<String> courtIds, LocalDate bookingDate, List<String> slots) {
         Set<String> occupiedSlots = new TreeSet<>();
-        for (SlotStateByCourtDay row : occupiedList) {
-            if (row.getSlotStart() != null) {
-                occupiedSlots.add(row.getSlotStart().format(HH_MM));
+        for (String cid : courtIds) {
+            List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(cid, bookingDate);
+            for (SlotStateByCourtDay row : occupiedList) {
+                if (row.getSlotStart() != null) {
+                    occupiedSlots.add(row.getSlotStart().format(HH_MM));
+                }
             }
         }
         for (String slotStr : slots) {
             if (occupiedSlots.contains(slotStr)) {
                 throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
-                        "Khung giờ " + slotStr + " đã có người đặt hoặc đang bảo trì");
+                        courtIds.size() > 1
+                                ? "Khung giờ " + slotStr + " không khả dụng do có sân con trong tổ hợp sân ghép đã được đặt hoặc bảo trì"
+                                : "Khung giờ " + slotStr + " đã có người đặt hoặc đang bảo trì");
             }
         }
     }
 
     private BookingDocument.Pricing calculatePricing(CourtDocument court, LocalDate bookingDate,
-                                                     List<String> normalizedSlots, int depositPercent, Instant now) {
+                                                     List<String> normalizedSlots, int slotMinutes,
+                                                     int depositPercent, Instant now) {
         String dayType = resolveDayType(bookingDate);
         List<PriceRuleDocument> priceRules = loadApplicablePriceRules(
                 court.getFacilityId(), court.getSportCode(), dayType);
 
         List<BookingDocument.PriceLine> priceLines = new ArrayList<>();
         long totalVnd = 0L;
+        double slotHourRatio = slotMinutes / 60.0;
         for (String slotStr : normalizedSlots) {
             LocalTime slotTime = LocalTime.parse(slotStr, HH_MM);
             PriceRuleDocument rule = matchPriceRule(priceRules, court.getId(), slotTime, now);
-            long price = rule != null ? rule.getPriceVnd() : 0L;
+            long price = rule != null ? Math.round(rule.getPriceVnd() * slotHourRatio) : 0L;
             priceLines.add(new BookingDocument.PriceLine(slotStr, price));
             totalVnd += price;
         }
@@ -1456,6 +1693,10 @@ public class BookingServiceImpl implements BookingService {
                 || "ADMIN".equalsIgnoreCase(role);
     }
 
+    private boolean isManagerRole(String role) {
+        return "OWNER".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role);
+    }
+
     private String normalizePaymentMethod(String method, String fallback) {
         if (method == null || method.isBlank()) {
             return fallback;
@@ -1505,9 +1746,14 @@ public class BookingServiceImpl implements BookingService {
         return uniqueSorted.stream().map(t -> t.format(HH_MM)).toList();
     }
 
-    private void safeReleaseRedisHold(String courtId, String dayStr, List<String> slots, String holdId) {
+    private void safeReleaseRedisHold(List<String> courtIds, String dayStr, List<String> slots, String holdId) {
         try {
-            redisLuaExecutor.releaseHold(courtId, dayStr, slots, holdId);
+            if (courtIds == null || courtIds.isEmpty()) return;
+            if (courtIds.size() == 1) {
+                redisLuaExecutor.releaseHold(courtIds.get(0), dayStr, slots, holdId);
+            } else {
+                redisLuaExecutor.releaseHoldMultiCourt(courtIds, dayStr, slots, holdId);
+            }
             redisTemplate.delete(RedisKeys.holdSession(holdId));
             redisTemplate.opsForZSet().remove(RedisKeys.QUEUE_HOLD_EXP, holdId);
         } catch (Exception ex) {
@@ -1521,15 +1767,30 @@ public class BookingServiceImpl implements BookingService {
         List<PriceRuleDocument> priceRules = loadApplicablePriceRules(
                 court.getFacilityId(), court.getSportCode(), dayType);
 
-        List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(court.getId(), day);
+        List<String> lockCourtIds = resolveLockCourtIds(court);
         Map<String, SlotStateByCourtDay> occupiedBySlot = new HashMap<>();
-        for (SlotStateByCourtDay row : occupiedList) {
-            if (row.getSlotStart() != null) {
-                occupiedBySlot.put(row.getSlotStart().format(HH_MM), row);
+        boolean childUnderMaintenance = false;
+        for (String cid : lockCourtIds) {
+            if (!cid.equals(court.getId())) {
+                CourtDocument child = courtRepo.findById(cid).orElse(null);
+                if (child != null && ("MAINTENANCE".equalsIgnoreCase(child.getStatus()) || "INACTIVE".equalsIgnoreCase(child.getStatus()))) {
+                    childUnderMaintenance = true;
+                }
+            }
+            List<SlotStateByCourtDay> occupiedList = slotStateDao.findOccupiedSlots(cid, day);
+            for (SlotStateByCourtDay row : occupiedList) {
+                if (row.getSlotStart() != null) {
+                    String key = row.getSlotStart().format(HH_MM);
+                    SlotStateByCourtDay existing = occupiedBySlot.get(key);
+                    if (existing == null || "MAINTENANCE".equalsIgnoreCase(row.getStatus())) {
+                        occupiedBySlot.put(key, row);
+                    }
+                }
             }
         }
 
-        boolean courtUnderMaintenance = "MAINTENANCE".equalsIgnoreCase(court.getStatus())
+        boolean courtUnderMaintenance = childUnderMaintenance
+                || "MAINTENANCE".equalsIgnoreCase(court.getStatus())
                 || "INACTIVE".equalsIgnoreCase(court.getStatus());
 
         List<SlotScheduleItem> slots = new ArrayList<>();
@@ -1543,7 +1804,9 @@ public class BookingServiceImpl implements BookingService {
             String endStr = next.format(HH_MM);
 
             PriceRuleDocument matchedRule = matchPriceRule(priceRules, court.getId(), current, now);
-            long priceVnd = matchedRule != null ? matchedRule.getPriceVnd() : 0L;
+            long priceVnd = matchedRule != null
+                    ? Math.round(matchedRule.getPriceVnd() * (hours.slotMinutes() / 60.0))
+                    : 0L;
             String band = matchedRule != null && matchedRule.getBand() != null
                     ? matchedRule.getBand()
                     : (current.getHour() >= 17 ? "PEAK" : "OFFPEAK");
@@ -1563,7 +1826,7 @@ public class BookingServiceImpl implements BookingService {
             slots.add(new SlotScheduleItem(startStr, endStr, status, priceVnd, band, bookingId, null));
         }
 
-        return new CourtScheduleResponse(
+        CourtScheduleResponse response = new CourtScheduleResponse(
                 court.getId(),
                 court.getName(),
                 court.getFacilityId(),
@@ -1574,28 +1837,104 @@ public class BookingServiceImpl implements BookingService {
                 true,
                 slots
         );
+        response.setSlotMinutes(hours.slotMinutes());
+        return response;
     }
 
-    private boolean overlayActiveHolds(String courtId, String dayStr, List<SlotScheduleItem> slots) {
+    private boolean overlayActiveHolds(List<String> courtIds, String dayStr, List<SlotScheduleItem> slots) {
         List<String> slotStarts = slots.stream().map(SlotScheduleItem::getSlotStart).toList();
-        List<String> holdKeys = RedisKeys.holdSlots(courtId, dayStr, slotStarts);
         try {
-            List<String> holdValues = redisTemplate.opsForValue().multiGet(holdKeys);
-            if (holdValues != null) {
-                for (int i = 0; i < slots.size() && i < holdValues.size(); i++) {
-                    SlotScheduleItem item = slots.get(i);
-                    String holdId = holdValues.get(i);
-                    if ("FREE".equals(item.getStatus()) && holdId != null && !holdId.isBlank()) {
-                        item.setStatus("HELD");
-                        item.setHoldId(holdId);
+            for (String cid : courtIds) {
+                List<String> holdKeys = RedisKeys.holdSlots(cid, dayStr, slotStarts);
+                List<String> holdValues = redisTemplate.opsForValue().multiGet(holdKeys);
+                if (holdValues != null) {
+                    for (int i = 0; i < slots.size() && i < holdValues.size(); i++) {
+                        SlotScheduleItem item = slots.get(i);
+                        String holdId = holdValues.get(i);
+                        if ("FREE".equals(item.getStatus()) && holdId != null && !holdId.isBlank()) {
+                            item.setStatus("HELD");
+                            item.setHoldId(holdId);
+                        }
                     }
                 }
             }
             return true;
         } catch (Exception e) {
-            log.warn("Không thể đọc khóa giữ chỗ Redis cho sân [{}] ngày [{}] (NFR05): {}",
-                    courtId, dayStr, e.getMessage());
+            log.warn("Không thể đọc khóa giữ chỗ Redis cho sân {} ngày [{}] (NFR05): {}",
+                    courtIds, dayStr, e.getMessage());
             return false;
+        }
+    }
+
+    private void overlayProgramBlockedSlots(List<String> courtIds, LocalDate day, List<SlotScheduleItem> slots) {
+        try {
+            List<String> slotStarts = slots.stream().map(SlotScheduleItem::getSlotStart).toList();
+            Map<String, String> blocked = programScheduleBlocker.findBlockedSlots(courtIds, day, slotStarts);
+            if (blocked.isEmpty()) return;
+            for (SlotScheduleItem item : slots) {
+                String reason = blocked.get(item.getSlotStart());
+                if (reason != null && "FREE".equalsIgnoreCase(item.getStatus())) {
+                    item.setStatus("EVENT_LOCKED");
+                    item.setBlockReason(reason);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Không thể đối soát khung giờ Khóa học/Giải đấu cho sân {} ngày [{}]: {}", courtIds, day, e.getMessage());
+        }
+    }
+
+    private void ensureSlotsNotBlockedByProgram(List<String> courtIds, LocalDate day, List<String> slots) {
+        if (programScheduleBlocker == null) return;
+        String conflict = programScheduleBlocker.findFirstConflict(courtIds, day, slots);
+        if (conflict != null) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                    "Khung giờ này đã được khóa cho " + conflict + ". Vui lòng chọn sân hoặc khung giờ khác.");
+        }
+    }
+
+    private void overlayPlayingSlots(List<String> courtIds, String dayStr, List<SlotScheduleItem> slots) {
+        try {
+            Instant now = Instant.now();
+            Set<String> playingSlots = new HashSet<>();
+            Map<String, String> playingBookingIds = new HashMap<>();
+            for (String cid : courtIds) {
+                List<BookingDocument> bookings = bookingRepo.findByCourtIdAndBookingDate(cid, dayStr);
+                if (bookings == null || bookings.isEmpty()) continue;
+                for (BookingDocument b : bookings) {
+                    if (b == null || !BookingStatus.CHECKED_IN.name().equals(b.getStatus())) {
+                        continue;
+                    }
+                    if (b.getEndAt() != null && !now.isBefore(b.getEndAt())) {
+                        continue;
+                    }
+                    if (b.getSlotStarts() != null) {
+                        for (String slot : b.getSlotStarts()) {
+                            if (slot != null && !slot.isBlank()) {
+                                String trimmed = slot.trim();
+                                playingSlots.add(trimmed);
+                                if (b.getId() != null) {
+                                    playingBookingIds.put(trimmed, b.getId());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (playingSlots.isEmpty()) {
+                return;
+            }
+            for (SlotScheduleItem item : slots) {
+                if (playingSlots.contains(item.getSlotStart())
+                        && !"MAINTENANCE".equalsIgnoreCase(item.getStatus())) {
+                    item.setStatus("PLAYING");
+                    if (item.getBookingId() == null) {
+                        item.setBookingId(playingBookingIds.get(item.getSlotStart()));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Không thể phủ trạng thái Đang chơi cho sân {} ngày [{}]: {}",
+                    courtIds, dayStr, e.getMessage());
         }
     }
 
@@ -1603,12 +1942,16 @@ public class BookingServiceImpl implements BookingService {
         String dayStr = day.toString();
         List<CategoryDocument> holidays = categoryRepo.findByTypeAndActiveTrue("HOLIDAY");
         for (CategoryDocument h : holidays) {
-            if (dayStr.equals(h.getCode())) {
+            if (dayStr.equals(h.getCode())
+                    || (h.getMeta() != null && dayStr.equals(h.getMeta().get("date")))) {
                 return "HOLIDAY";
             }
         }
         DayOfWeek dow = day.getDayOfWeek();
-        if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+        if (dow == DayOfWeek.SUNDAY) {
+            return "SUNDAY";
+        }
+        if (dow == DayOfWeek.SATURDAY) {
             return "WEEKEND";
         }
         return "WEEKDAY";
@@ -1618,6 +1961,9 @@ public class BookingServiceImpl implements BookingService {
         List<PriceRuleDocument> rules = priceRuleRepo
                 .findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, dayType);
         if (rules.isEmpty() && "HOLIDAY".equals(dayType)) {
+            rules = priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, "SUNDAY");
+        }
+        if (rules.isEmpty() && ("HOLIDAY".equals(dayType) || "SUNDAY".equals(dayType))) {
             rules = priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(facilityId, sportCode, "WEEKEND");
         }
         if (rules.isEmpty() && !"WEEKDAY".equals(dayType)) {

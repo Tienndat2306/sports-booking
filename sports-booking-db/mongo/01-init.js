@@ -3,9 +3,10 @@
 const sb = db.getSiblingDB('sports_booking');
 const existing = sb.getCollectionNames();
 
-// ---- 1. Tạo 10 collection (mục 3.4.2) ----
+// ---- 1. Tạo collection (mục 3.4.2 + mở rộng Giải đấu & Khóa học) ----
 const names = ['users', 'facilities', 'courts', 'price_rules', 'policies',
-               'bookings', 'maintenance', 'reviews', 'categories', 'notifications'];
+               'bookings', 'maintenance', 'reviews', 'categories', 'notifications',
+               'tournaments', 'tournament_registrations', 'courses', 'course_enrollments'];
 
 // $jsonSchema chặn tham số chính sách không hợp lệ (UC25 luồng 4a, NFR12)
 const policiesValidator = {
@@ -59,6 +60,7 @@ sb.facilities.createIndex({ location: '2dsphere' });
 sb.facilities.createIndex({ status: 1 });
 
 sb.courts.createIndex({ facilityId: 1, sportCode: 1, status: 1 });
+sb.courts.createIndex({ childCourtIds: 1 });
 
 sb.price_rules.createIndex({ facilityId: 1, sportCode: 1, dayType: 1, fromTime: 1 });
 
@@ -83,6 +85,16 @@ sb.categories.createIndex({ type: 1, code: 1 }, { unique: true });
 
 sb.notifications.createIndex({ userId: 1, createdAt: -1 });
 sb.notifications.createIndex({ createdAt: 1 }, { expireAfterSeconds: 7776000 }); // 90 ngày
+
+sb.tournaments.createIndex({ sportCode: 1, startDate: 1 });
+sb.tournaments.createIndex({ facilityId: 1, status: 1 });
+sb.tournament_registrations.createIndex({ tournamentId: 1, registeredAt: 1 });
+sb.tournament_registrations.createIndex({ captainUserId: 1, registeredAt: -1 });
+
+sb.courses.createIndex({ sportCode: 1, startDate: 1 });
+sb.courses.createIndex({ facilityId: 1, status: 1 });
+sb.course_enrollments.createIndex({ courseId: 1, enrolledAt: 1 });
+sb.course_enrollments.createIndex({ userId: 1, enrolledAt: -1 });
 
 // ---- 3. Báo cáo kết quả ----
 print('=== MongoDB sports_booking ===');

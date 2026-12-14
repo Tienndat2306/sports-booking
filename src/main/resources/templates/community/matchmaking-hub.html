@@ -3,24 +3,109 @@
 <body>
 <!-- [Module 3] Cộng đồng & Sàn ghép kèo Neo4j (UC16, UC17, UC18) -->
 <section th:fragment="matchmakingSection" id="match" class="scr">
-  <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <span class="tag bg-emerald-50 text-emerald-700">Giao lưu thể thao</span>
-      <h1 class="mt-1 text-2xl font-bold">Cộng đồng & Ghép kèo thi đấu</h1>
+      <span class="tag bg-emerald-50 border border-emerald-200 text-emerald-700">Giao lưu thể thao</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Cộng đồng &amp; Ghép kèo thi đấu</h1>
+      <p class="mt-0.5 text-xs text-slate-500">Gửi yêu cầu tham gia, chờ chủ kèo duyệt và xem thông tin liên hệ ngay trong mục Kèo của tôi.</p>
     </div>
-    <button class="btn" onclick="openNewMatch()"><i data-lucide="plus" class="h-4 w-4"></i>Đăng kèo tuyển người</button>
+    <button class="btn" type="button" onclick="openNewMatch()"><i data-lucide="plus" class="h-4 w-4"></i>Đăng kèo tuyển người</button>
   </div>
 
-  <div class="mt-5 grid gap-5 md:grid-cols-3">
+  <div class="mt-5 grid gap-5 lg:grid-cols-3">
     <!-- Cột danh sách kèo (2/3) -->
-    <div class="space-y-4 md:col-span-2">
-      <div class="flex flex-wrap gap-2">
-        <span class="chip on" onclick="filterMatches('ALL', this)">Tất cả môn</span>
-        <span class="chip" onclick="filterMatches('FOOTBALL5', this)">Bóng đá 5 người</span>
-        <span class="chip" onclick="filterMatches('BADMINTON', this)">Cầu lông</span>
-        <span class="chip" onclick="filterMatches('VOLLEYBALL', this)">Bóng chuyền</span>
+    <div class="space-y-4 lg:col-span-2">
+      <!-- Thanh chuyển 3 chế độ: Sàn kèo đang mở, Kèo của tôi & Bạn bè / Theo dõi -->
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+        <div class="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
+          <button id="matchTabOpenBtn" type="button" role="tab" aria-selected="true"
+                  class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm"
+                  onclick="switchMatchTab('open')">
+            Sàn kèo đang mở
+          </button>
+          <button id="matchTabMineBtn" type="button" role="tab" aria-selected="false"
+                  class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
+                  onclick="switchMatchTab('mine')">
+            <span>Kèo của tôi</span>
+            <span id="myMatchesBadge" class="hidden rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">0</span>
+          </button>
+          <button id="matchTabSocialBtn" type="button" role="tab" aria-selected="false"
+                  class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
+                  onclick="switchMatchTab('social')">
+            <span>Bạn bè &amp; Theo dõi</span>
+            <span id="socialFriendsBadge" class="hidden rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">0</span>
+          </button>
+        </div>
+        <button type="button" class="btn2 !py-1.5 !px-3 text-xs" onclick="refreshMatchViews()">
+          <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>Làm mới
+        </button>
       </div>
-      <div id="matchFeed" class="space-y-4"></div>
+
+      <!-- Tab 1: Sàn kèo đang mở -->
+      <div id="matchTabOpen" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-2">
+            <span class="chip on" onclick="filterMatches('ALL', this)">Tất cả môn</span>
+            <span class="chip" onclick="filterMatches('FOOTBALL5', this)">Bóng đá 5 người</span>
+            <span class="chip" onclick="filterMatches('FOOTBALL7', this)">Bóng đá 7 người</span>
+            <span class="chip" onclick="filterMatches('BADMINTON', this)">Cầu lông</span>
+            <span class="chip" onclick="filterMatches('VOLLEYBALL', this)">Bóng chuyền</span>
+          </div>
+          <button id="matchFollowingOnlyBtn" type="button" aria-pressed="false"
+                  onclick="toggleFollowingMatchesOnly()"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 transition cursor-pointer">
+            <i data-lucide="users" class="h-3.5 w-3.5"></i>
+            <span>Chỉ bạn bè &amp; đang theo dõi</span>
+          </button>
+        </div>
+        <div id="matchFeed" class="space-y-4"></div>
+      </div>
+
+      <!-- Tab 2: Kèo của tôi (chủ kèo / đã được duyệt / đang chờ duyệt) -->
+      <div id="matchTabMine" class="hidden space-y-4">
+        <div class="flex flex-wrap gap-2">
+          <span class="chip on" onclick="filterMyMatches('ALL', this)">Tất cả</span>
+          <span class="chip" onclick="filterMyMatches('HOST', this)">Tôi làm chủ</span>
+          <span class="chip" onclick="filterMyMatches('JOINED', this)">Đã được duyệt</span>
+          <span class="chip" onclick="filterMyMatches('PENDING', this)">Đang chờ duyệt</span>
+        </div>
+        <div id="myMatchFeed" class="space-y-4"></div>
+      </div>
+
+      <!-- Tab 3: Bạn bè, Đang theo dõi, Người theo dõi & Tìm kiếm người chơi -->
+      <div id="matchTabSocial" class="hidden space-y-4">
+        <form class="card !p-3.5 space-y-3" onsubmit="event.preventDefault(); runSocialPlayerSearch();">
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="socialSearchInput" type="search" class="in flex-1 min-w-[200px] !py-2 text-xs sm:text-sm"
+                   placeholder="Tìm người chơi theo họ tên, SĐT hoặc email…">
+            <select id="socialSearchSport" class="in !w-auto !py-2 !px-3 text-xs font-semibold cursor-pointer" onchange="runSocialPlayerSearch()">
+              <option value="ALL">Tất cả môn</option>
+              <option value="FOOTBALL">Bóng đá</option>
+              <option value="BADMINTON">Cầu lông</option>
+              <option value="VOLLEYBALL">Bóng chuyền</option>
+            </select>
+            <button type="submit" class="btn !py-2 !px-3.5 text-xs">Tìm người chơi</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+            <button id="socialSubFriendsBtn" type="button" class="chip on" onclick="switchSocialSubTab('friends')">
+              Bạn bè (<span id="socialCountFriends">0</span>)
+            </button>
+            <button id="socialSubRequestsBtn" type="button" class="chip" onclick="switchSocialSubTab('requests')">
+              Lời mời kết bạn (<span id="socialCountRequests">0</span>)
+            </button>
+            <button id="socialSubFollowingBtn" type="button" class="chip" onclick="switchSocialSubTab('following')">
+              Đang theo dõi (<span id="socialCountFollowing">0</span>)
+            </button>
+            <button id="socialSubFollowersBtn" type="button" class="chip" onclick="switchSocialSubTab('followers')">
+              Người theo dõi tôi (<span id="socialCountFollowers">0</span>)
+            </button>
+            <button id="socialSubSearchBtn" type="button" class="chip" onclick="switchSocialSubTab('search')">
+              Kết quả tìm kiếm
+            </button>
+          </div>
+        </form>
+        <div id="socialNetworkList" class="space-y-3"></div>
+      </div>
     </div>
 
     <!-- Cột mạng xã hội & gợi ý từ Đồ thị Neo4j (1/3 - Nhúng từ social-network.html) -->

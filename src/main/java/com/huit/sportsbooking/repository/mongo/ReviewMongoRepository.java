@@ -9,4 +9,8 @@ public interface ReviewMongoRepository extends MongoRepository<ReviewDocument, S
     List<ReviewDocument> findByCourtIdOrderByCreatedAtDesc(String courtId);
     Optional<ReviewDocument> findByBookingId(String bookingId);
     List<ReviewDocument> findByFacilityId(String facilityId);
+    List<ReviewDocument> findByTargetTypeAndTargetIdOrderByCreatedAtDesc(String targetType, String targetId);
+    Optional<ReviewDocument> findByTargetTypeAndTargetIdAndUserId(String targetType, String targetId, String userId);
+    List<ReviewDocument> findByTargetTypeAndTargetUserIdOrderByCreatedAtDesc(String targetType, String targetUserId);
+    Optional<ReviewDocument> findByMatchIdAndUserIdAndTargetUserId(String matchId, String userId, String targetUserId);
 }

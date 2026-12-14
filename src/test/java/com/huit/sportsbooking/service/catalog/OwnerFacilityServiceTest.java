@@ -153,7 +153,7 @@ class OwnerFacilityServiceTest {
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), 91.0, r.hours(), r.sports(), r.status(), null),
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), new ManageFacilityRequest.Hours("22:00", "05:00", 60), r.sports(), r.status(), null),
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), new ManageFacilityRequest.Hours("05:30", "22:00", 60), r.sports(), r.status(), null),
-                new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), new ManageFacilityRequest.Hours("05:00", "22:00", 30), r.sports(), r.status(), null),
+                new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), new ManageFacilityRequest.Hours("05:00", "22:00", 45), r.sports(), r.status(), null),
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), r.hours(), List.of("UNKNOWN"), r.status(), null),
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), r.hours(), List.of(), r.status(), null),
                 new ManageFacilityRequest(r.name(), r.address(), r.longitude(), r.latitude(), r.hours(), r.sports(), "DELETED", null))) {

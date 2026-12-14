@@ -3,11 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quản trị Hệ thống – HUIT Sports</title>
+  <title>Quản trị Hệ thống – PlayCourt</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}" href="/images/favicon.svg">
+  <script th:src="@{/js/theme-manager.js?v=20261214c}"></script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.453.0"></script>
   <link rel="stylesheet" th:href="@{/css/member-b.css}">
+  <link rel="stylesheet" th:href="@{/css/playcourt-ui.css}">
+  <link rel="stylesheet" th:href="@{/css/playcourt-themes.css?v=20261214c}">
   <script>
     tailwind.config = {
       theme: {
@@ -17,65 +21,71 @@
       }
     }
   </script>
-  <style>
-    body { background-color: #f8fafc; color: #1e293b; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; min-height: 100vh; margin: 0; }
-    
-    .app-sidebar { width: 100%; }
-    @media (min-width: 1024px) {
-      .app-sidebar {
-        width: 260px !important;
-        min-width: 260px !important;
-        max-width: 260px !important;
-        height: 100vh !important;
-        position: sticky !important;
-        top: 0 !important;
-      }
-      .app-main {
-        flex: 1 1 0% !important;
-        min-width: 0 !important;
-        width: calc(100% - 260px) !important;
-      }
-    }
-
-    .card { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: 1.25rem; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 0.75rem; background-color: #059669; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 600; color: #ffffff; transition: all 0.2s; cursor: pointer; border: none; box-shadow: 0 2px 4px 0 rgba(5, 150, 105, 0.2); }
-    .btn:hover { background-color: #047857; }
-    .btn2 { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 0.75rem; border: 1px solid #e2e8f0; background-color: #ffffff; padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: 600; color: #334155; transition: all 0.2s; cursor: pointer; }
-    .btn2:hover { border-color: #059669; color: #059669; }
-    .chip { display: inline-flex; align-items: center; border-radius: 9999px; border: 1px solid #e2e8f0; background-color: #ffffff; padding: 0.375rem 0.875rem; font-size: 0.75rem; font-weight: 500; color: #475569; transition: all 0.2s; cursor: pointer; }
-    .chip:hover { border-color: #059669; }
-    .chip.on { background-color: #ecfdf5; border-color: #059669; color: #059669; font-weight: 600; }
-    .in { width: 100%; border-radius: 0.75rem; border: 1px solid #e2e8f0; background-color: #ffffff; padding: 0.5rem 0.75rem; font-size: 0.875rem; outline: none; transition: border-color 0.2s; }
-    .in:focus { border-color: #059669; }
-    .tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 9999px; padding: 0.125rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
-    .scr { display: none; }
-    .scr.show { display: block; }
-    th { text-align: left; font-weight: 600; color: #64748b; padding-bottom: 0.75rem; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    td { padding-top: 0.75rem; padding-bottom: 0.75rem; border-top: 1px solid #f1f5f9; font-size: 0.875rem; }
-  </style>
 </head>
-<body class="flex flex-col lg:flex-row min-h-screen w-full overflow-x-hidden">
+<body class="flex flex-col lg:flex-row min-h-screen w-full">
+
+  <!-- Thanh điều hướng gọn cho màn hình nhỏ (Admin) -->
+  <div class="pc-mobile-topbar hidden sticky top-0 z-30 items-center justify-between gap-3 border-b border-slate-200/90 bg-white/95 backdrop-blur px-4 py-3">
+    <a href="/admin" class="flex items-center gap-2.5 min-w-0">
+      <div class="h-8 w-8 rounded-lg bg-slate-900 p-1 flex items-center justify-center shadow-sm shrink-0">
+        <img th:src="@{/images/playcourt-logo.svg}" src="/images/playcourt-logo.svg" alt="PlayCourt" class="h-6 w-6 rounded">
+      </div>
+      <div class="min-w-0">
+        <div class="font-extrabold text-sm tracking-tight text-slate-900 leading-tight">Play<span class="text-emerald-600">Court</span> <span class="text-xs font-semibold text-slate-400">Admin</span></div>
+        <div class="text-[11px] font-medium text-slate-500 truncate">Cổng quản trị hệ thống</div>
+      </div>
+    </a>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="openNotificationInbox()" aria-label="Mở hộp thư thông báo"
+              class="relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-emerald-500 hover:text-emerald-700 transition cursor-pointer">
+        <i data-lucide="bell" class="h-5 w-5"></i>
+        <span data-notif-badge class="hidden absolute -right-1 -top-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white grid place-items-center leading-none">0</span>
+      </button>
+      <button type="button" onclick="toggleAdminSidebar()" aria-label="Mở menu quản trị"
+              class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:border-emerald-500 hover:text-emerald-700 transition cursor-pointer">
+        <i data-lucide="menu" class="h-5 w-5"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Lớp phủ nền khi mở drawer trên mobile -->
+  <div id="pcAdminDrawerBackdrop" class="pc-drawer-backdrop" onclick="closeAdminSidebar()"></div>
 
   <!-- =========================================================================
        1. SIDEBAR TRÁI - DÀNH RIÊNG CHO QUẢN TRỊ VIÊN & NHÂN VIÊN
        ========================================================================= -->
-  <aside class="app-sidebar admin-sidebar bg-white border-r border-slate-200 flex flex-col gap-6 p-4 shrink-0 lg:overflow-y-auto z-20">
+  <aside id="adminSidebar" class="app-sidebar admin-sidebar border-r border-slate-200/90 flex flex-col gap-5 p-4 shrink-0 lg:overflow-y-auto z-20">
     <div class="space-y-5">
-      
-      <!-- Brand Logo Cổng Quản Trị -->
-      <a href="/admin" class="flex items-center gap-3 group px-1">
-        <div class="h-10 w-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-md shadow-slate-300 transition-transform group-hover:scale-105 shrink-0">
-          <i data-lucide="shield-check" class="h-5 w-5 text-emerald-400"></i>
-        </div>
-        <div class="truncate">
-          <h1 class="font-bold text-base tracking-tight text-slate-900 leading-snug">HUIT Sports</h1>
-          <p class="text-xs font-semibold text-emerald-700 tracking-tight">Cổng Quản Trị Hệ Thống</p>
-        </div>
-      </a>
 
-      <!-- Bộ chuyển đổi Vai trò nội bộ -->
-      <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-xs space-y-1">
-        <div class="flex items-center justify-between text-slate-400 font-semibold text-[10px] uppercase tracking-wider">
+      <!-- Brand Logo Cổng Quản Trị PlayCourt -->
+      <div class="flex items-center justify-between gap-2 px-1">
+        <a href="/admin" class="flex items-center gap-3 group min-w-0">
+          <div class="pc-logo-badge pc-logo-badge-admin h-10 w-10 rounded-xl bg-slate-900 p-1 flex items-center justify-center shrink-0">
+            <img th:src="@{/images/playcourt-logo.svg}" src="/images/playcourt-logo.svg" alt="PlayCourt Admin" class="h-8 w-8 rounded-lg">
+          </div>
+          <div class="truncate">
+            <h1 class="font-extrabold text-lg tracking-tight text-slate-900 leading-none">
+              Play<span class="text-emerald-600">Court</span>
+            </h1>
+            <p class="text-[11px] font-semibold text-slate-500 mt-1 tracking-tight">Cổng Quản Trị Hệ Thống</p>
+          </div>
+        </a>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="openNotificationInbox()" aria-label="Hộp thư thông báo" title="Hộp thư thông báo"
+                  class="relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:border-emerald-500 hover:text-emerald-700 transition cursor-pointer">
+            <i data-lucide="bell" class="h-4 w-4"></i>
+            <span data-notif-badge class="hidden absolute -right-1 -top-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white grid place-items-center leading-none">0</span>
+          </button>
+          <button type="button" onclick="closeAdminSidebar()" aria-label="Đóng menu"
+                  class="pc-drawer-close rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">
+            <i data-lucide="x" class="h-5 w-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bộ hiển thị Vai trò vận hành -->
+      <div class="rounded-xl bg-gradient-to-br from-slate-50 to-emerald-50/40 border border-slate-200/90 p-3 text-xs space-y-1">
+        <div class="flex items-center justify-between text-slate-400 font-bold text-[10px] uppercase tracking-wider">
           <span>Quyền hạn vận hành</span>
           <span id="adminSessionIndicator" aria-hidden="true" class="inline-block h-2 w-2 rounded-full bg-slate-300"></span>
         </div>
@@ -89,8 +99,8 @@
 
       <!-- Danh mục Menu Quản trị -->
       <div>
-        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">
-          MENU QUẢN TRỊ
+        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2.5 mb-2">
+          Menu điều hành
         </div>
         <nav id="nav" class="space-y-1" aria-label="Điều hướng quản trị"></nav>
       </div>
@@ -99,30 +109,31 @@
     <!-- Phía dưới Sidebar: Chọn cơ sở + Thẻ thông tin nhân sự + Nút về trang User -->
     <div class="sidebar-tools pt-4 border-t border-slate-100 space-y-3">
       <div>
-        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1">
-          CƠ SỞ ĐIỀU HÀNH
+        <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 mb-1.5">
+          Cơ sở điều hành
         </div>
-        <select id="sidebarFacSelect" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none hover:border-emerald-500 transition">
-          <option value="FAC01">Cơ sở 1 – Tân Phú (7 sân)</option>
-          <option value="FAC02">Cơ sở 2 – Tân Bình (3 sân)</option>
+        <select id="sidebarFacSelect" class="w-full rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-2 text-xs font-semibold text-slate-700 outline-none hover:border-emerald-500 focus:border-emerald-600 transition cursor-pointer">
+          <option value="FAC01">PlayCourt Tân Phú (8 sân)</option>
+          <option value="FAC02">PlayCourt Tân Bình (4 sân)</option>
         </select>
       </div>
 
       <!-- Tài khoản gọn ở chân sidebar -->
-      <div id="adminAccountCard" class="flex items-center gap-2">
-        <a id="adminAccountLink" href="/login" aria-label="Đăng nhập" title="Đăng nhập" class="flex flex-1 min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-slate-50 transition">
-          <div class="h-8 w-8 rounded-full bg-emerald-100 text-emerald-700 font-bold text-xs grid place-items-center shrink-0">
+      <div id="adminAccountCard" class="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-1.5">
+        <a id="adminAccountLink" href="/login" aria-label="Đăng nhập" title="Đăng nhập" class="flex flex-1 min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-white transition">
+          <div class="h-8 w-8 rounded-full bg-gradient-to-br from-emerald-100 to-emerald-200 text-emerald-800 font-bold text-xs grid place-items-center shrink-0 ring-2 ring-white">
             <span id="adminAvatarIcon" aria-hidden="true"><i data-lucide="user-round" class="h-4 w-4"></i></span><span id="adminAvatarChar" hidden></span>
           </div>
           <div class="min-w-0">
-            <div id="adminUserName" class="text-xs font-semibold text-slate-800 truncate">Đăng nhập</div>
+            <div id="adminUserName" class="text-xs font-bold text-slate-800 truncate">Đăng nhập</div>
             <div id="adminRoleTag" class="text-[11px] text-slate-500 truncate">Tài khoản quản lý</div>
           </div>
         </a>
         <div data-admin-account-actions class="flex items-center shrink-0"></div>
       </div>
+
       <!-- Nút chuyển sang Cổng Khách hàng -->
-      <a href="/" class="flex items-center justify-between rounded-lg px-2 py-2 text-xs font-medium text-slate-500 hover:text-emerald-700 hover:bg-slate-50 transition group">
+      <a href="/" class="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 hover:bg-emerald-50/50 transition group">
         <span class="flex items-center gap-2">
           <i data-lucide="arrow-left" class="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-600"></i>
           <span>Về trang đặt sân</span>
@@ -135,14 +146,14 @@
   <!-- =========================================================================
        2. KHU VỰC NỘI DUNG CHÍNH (Phải)
        ========================================================================= -->
-  <div class="app-main flex flex-col min-w-0 bg-[#f8fafc] overflow-x-hidden">
-    
+  <div class="app-main flex flex-col min-w-0">
+
     <!-- Top Header: Tiêu đề + Bộ lọc quản trị -->
-    <header class="px-6 lg:px-8 pt-6 pb-3">
+    <header class="px-5 sm:px-6 lg:px-8 pt-6 pb-3">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 id="pageHeaderTitle" class="text-2xl font-bold text-slate-900 tracking-tight">Báo cáo & Thống kê tổng quan</h2>
-          <p id="pageHeaderDesc" class="text-xs text-slate-500 mt-1">Theo dõi tổng số lượt đặt, doanh thu và tỷ lệ sử dụng sân theo khung giờ</p>
+          <h2 id="pageHeaderTitle" class="text-2xl font-extrabold text-slate-900 tracking-tight">Báo cáo &amp; Thống kê tổng quan</h2>
+          <p id="pageHeaderDesc" class="text-xs sm:text-sm text-slate-500 mt-0.5">Theo dõi tổng số lượt đặt, doanh thu và tỷ lệ sử dụng sân theo khung giờ</p>
         </div>
 
         <!-- Thanh trạng thái 4 CSDL NoSQL trực tiếp (/api/v1/system/health) -->
@@ -150,20 +161,24 @@
           <div id="dbHealthBar" class="flex flex-wrap items-center gap-1.5">
             <span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-slate-500">Đang kiểm tra 4 CSDL…</span>
           </div>
-          <button type="button" onclick="loadSystemHealth()" class="rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:text-emerald-700 text-slate-600 px-3 py-1 font-semibold transition cursor-pointer">
-            Làm mới
+          <button type="button" onclick="loadSystemHealth()" class="btn2 !px-3 !py-1.5 text-xs">
+            <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i>
+            <span>Làm mới</span>
           </button>
         </div>
       </div>
     </header>
 
     <!-- Nội dung chính của các phân hệ Quản trị -->
-    <main class="flex-1 px-6 lg:px-8 pb-10 pt-1">
+    <main class="flex-1 px-5 sm:px-6 lg:px-8 pb-12 pt-2">
       <!-- 1. Thống kê Doanh thu, Hiệu suất & Nhật ký Kiểm toán -->
       <section th:replace="~{admin/dashboard-analytics :: dashboardAnalyticsSection}"></section>
 
       <!-- 2. Quầy nhân viên trực sân - Staff POS -->
       <section th:replace="~{admin/staff-pos-bookings :: staffPosSection}"></section>
+
+      <!-- 2b. Quản lý Giải đấu & Khóa học (OWNER / ADMIN) -->
+      <section th:replace="~{admin/programs-manager :: programsManagerSection}"></section>
 
       <!-- 3. Quản trị Cơ sở, Giá, Chính sách, Bảo trì, Khách hàng & Danh mục -->
       <section th:replace="~{admin/member-b-workspace :: workspace}"></section>
@@ -178,10 +193,13 @@
     window.INITIAL_TAB = /*[[${initialTab}]]*/ 'dash';
   </script>
   <script th:src="@{/js/member-b-api.js}"></script>
-  <script th:src="@{/js/admin-core.js}"></script>
-  <script th:src="@{/js/module1-search-admin.js}"></script>
-  <script th:src="@{/js/module2-booking-schedule.js}"></script>
-  <script th:src="@{/js/module4-staff-analytics-audit.js}"></script>
+  <script th:src="@{/js/ui-feedback.js?v=20261215a}"></script>
+  <script th:src="@{/js/notifications-center.js?v=20261215a}"></script>
+  <script th:src="@{/js/admin-core.js?v=20261214d}"></script>
+  <script th:src="@{/js/module1-search-admin.js?v=20261215a}"></script>
+  <script th:src="@{/js/module2-booking-schedule.js?v=20261215a}"></script>
+  <script th:src="@{/js/module4-staff-analytics-audit.js?v=20261215a}"></script>
+  <script th:src="@{/js/module5-programs.js?v=20261215a}"></script>
   <script>
     const monthInput = document.getElementById('statsMonth');
     if (monthInput && !monthInput.value) monthInput.value = new Date().toISOString().slice(0, 7);
@@ -199,7 +217,7 @@
     renderAdminNav();
     lucide.createIcons();
   </script>
-<script th:src="@{/js/module1-categories.js}"></script>
+<script th:src="@{/js/module1-categories.js?v=20261213f}"></script>
 <script th:src="@{/js/module1-admin-users.js}"></script>
 <script th:src="@{/js/module1-facilities.js}"></script>
 <script th:src="@{/js/module1-courts.js}"></script>

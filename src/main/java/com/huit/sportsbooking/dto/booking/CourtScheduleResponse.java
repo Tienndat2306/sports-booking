@@ -13,6 +13,7 @@ public class CourtScheduleResponse {
     private String sportCode;
     private String day;             // YYYY-MM-DD
     private String dayType;         // WEEKDAY | WEEKEND | HOLIDAY
+    private int slotMinutes = 60;   // 30 | 60
     private boolean fromCache;
     private boolean redisAvailable;
     private List<SlotScheduleItem> slots;
@@ -47,6 +48,8 @@ public class CourtScheduleResponse {
     public void setDay(String day) { this.day = day; }
     public String getDayType() { return dayType; }
     public void setDayType(String dayType) { this.dayType = dayType; }
+    public int getSlotMinutes() { return slotMinutes; }
+    public void setSlotMinutes(int slotMinutes) { this.slotMinutes = slotMinutes; }
     public boolean isFromCache() { return fromCache; }
     public void setFromCache(boolean fromCache) { this.fromCache = fromCache; }
     public boolean isRedisAvailable() { return redisAvailable; }

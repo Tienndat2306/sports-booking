@@ -2,11 +2,13 @@ package com.huit.sportsbooking.worker;
 
 import com.huit.sportsbooking.common.AppException;
 import com.huit.sportsbooking.common.ErrorCode;
+import com.huit.sportsbooking.common.IdGenerator;
 import com.huit.sportsbooking.common.RedisStreamPublisher;
 import com.huit.sportsbooking.common.SseHub;
 import com.huit.sportsbooking.dto.booking.BookingResponse;
 import com.huit.sportsbooking.model.enums.BookingStatus;
 import com.huit.sportsbooking.model.mongo.BookingDocument;
+import com.huit.sportsbooking.model.mongo.NotificationDocument;
 import com.huit.sportsbooking.model.mongo.PolicyDocument;
 import com.huit.sportsbooking.model.mongo.UserDocument;
 import com.huit.sportsbooking.model.redis.RedisKeys;
@@ -14,21 +16,26 @@ import com.huit.sportsbooking.repository.cassandra.BookingEventCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.BookingHistoryCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.SlotStateCassandraDao;
 import com.huit.sportsbooking.repository.mongo.BookingMongoRepository;
+import com.huit.sportsbooking.repository.mongo.NotificationMongoRepository;
 import com.huit.sportsbooking.repository.mongo.PolicyMongoRepository;
 import com.huit.sportsbooking.repository.mongo.UserMongoRepository;
 import com.huit.sportsbooking.repository.redis.RedisLuaExecutor;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.redis.connection.stream.Consumer;
@@ -53,6 +60,7 @@ public class BookingBackgroundWorker {
     private static final Logger log = LoggerFactory.getLogger(BookingBackgroundWorker.class);
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
     private static final int DEFAULT_NOSHOW_THRESHOLD = 3;
+    private static final int POST_PLAY_PAYMENT_WINDOW_MINUTES = 60;
     private static final int BATCH_SIZE = 50;
     private static final String CACHE_CONSUMER_NAME = "cache-worker-1";
 
@@ -61,6 +69,7 @@ public class BookingBackgroundWorker {
     private final BookingMongoRepository bookingRepo;
     private final UserMongoRepository userRepo;
     private final PolicyMongoRepository policyRepo;
+    private final NotificationMongoRepository notificationRepo;
     private final SlotStateCassandraDao slotStateDao;
     private final BookingHistoryCassandraDao bookingHistoryDao;
     private final BookingEventCassandraDao bookingEventDao;
@@ -79,12 +88,30 @@ public class BookingBackgroundWorker {
                                    BookingEventCassandraDao bookingEventDao,
                                    RedisStreamPublisher streamPublisher,
                                    SseHub sseHub,
+                                   MongoTransactionManager mongoTransactionManager) {
+        this(redisLuaExecutor, redisTemplate, bookingRepo, userRepo, policyRepo, null,
+                slotStateDao, bookingHistoryDao, bookingEventDao, streamPublisher, sseHub, mongoTransactionManager);
+    }
+
+    @Autowired
+    public BookingBackgroundWorker(RedisLuaExecutor redisLuaExecutor,
+                                   StringRedisTemplate redisTemplate,
+                                   BookingMongoRepository bookingRepo,
+                                   UserMongoRepository userRepo,
+                                   PolicyMongoRepository policyRepo,
+                                   NotificationMongoRepository notificationRepo,
+                                   SlotStateCassandraDao slotStateDao,
+                                   BookingHistoryCassandraDao bookingHistoryDao,
+                                   BookingEventCassandraDao bookingEventDao,
+                                   RedisStreamPublisher streamPublisher,
+                                   SseHub sseHub,
                                    @Qualifier("mongoTransactionManager") MongoTransactionManager mongoTransactionManager) {
         this.redisLuaExecutor = redisLuaExecutor;
         this.redisTemplate = redisTemplate;
         this.bookingRepo = bookingRepo;
         this.userRepo = userRepo;
         this.policyRepo = policyRepo;
+        this.notificationRepo = notificationRepo;
         this.slotStateDao = slotStateDao;
         this.bookingHistoryDao = bookingHistoryDao;
         this.bookingEventDao = bookingEventDao;
@@ -118,16 +145,35 @@ public class BookingBackgroundWorker {
 
     /**
      * Job 2: Xử lý các đơn quá giờ ân hạn chưa check-in -> NO_SHOW (mỗi 30 giây).
+     * Quét cả hàng đợi Redis sb:q:noshow lẫn fallback MongoDB cho các đơn CONFIRMED đã qua giờ kết thúc (endAt).
      */
     @Scheduled(fixedDelay = 30_000)
     public void processDueNoShows() {
-        List<String> dueBookingIds;
+        Set<String> dueBookingIds = new LinkedHashSet<>();
+        Instant now = Instant.now();
         try {
-            dueBookingIds = redisLuaExecutor.popDueItems(
-                    RedisKeys.QUEUE_NOSHOW, Instant.now().getEpochSecond(), BATCH_SIZE);
+            List<String> fromQueue = redisLuaExecutor.popDueItems(
+                    RedisKeys.QUEUE_NOSHOW, now.getEpochSecond(), BATCH_SIZE);
+            if (fromQueue != null) {
+                dueBookingIds.addAll(fromQueue);
+            }
         } catch (Exception e) {
             log.debug("Bỏ qua quét sb:q:noshow do Redis chưa sẵn sàng: {}", e.getMessage());
-            return;
+        }
+
+        // Quét bổ sung các đơn CONFIRMED đã kết thúc hoàn toàn khung giờ chơi trong MongoDB
+        try {
+            List<BookingDocument> pastConfirmed = bookingRepo.findByStatusAndEndAtBefore(
+                    BookingStatus.CONFIRMED.name(), now);
+            if (pastConfirmed != null) {
+                for (BookingDocument b : pastConfirmed) {
+                    if (b != null && b.getId() != null) {
+                        dueBookingIds.add(b.getId());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Không thể quét đơn CONFIRMED quá giờ trên MongoDB: {}", e.getMessage());
         }
 
         for (String bookingId : dueBookingIds) {
@@ -136,6 +182,132 @@ public class BookingBackgroundWorker {
             } catch (Exception e) {
                 log.warn("Lỗi xử lý No-Show cho đơn [{}]: {}", bookingId, e.getMessage());
             }
+        }
+    }
+
+    /**
+     * Job 4: Đối soát sau khi khách ra khỏi sân quá hạn 1 tiếng (endAt + 60 phút, chạy mỗi 60 giây):
+     * - Đơn CHECKED_IN đã thanh toán đủ -> tự động chốt COMPLETED để tránh treo trạng thái "Đang chơi".
+     * - Đơn CHECKED_IN vẫn còn thiếu tiền quá hạn 1 tiếng -> đánh dấu paymentOverdueAt, bật yêu cầu trả trước 100%
+     *   cho tài khoản khách và gửi thông báo cảnh báo công nợ để Chủ sân / Quản trị viên xử lý.
+     */
+    @Scheduled(fixedDelay = 60_000)
+    public void processPostPlaySettlements() {
+        Instant now = Instant.now();
+        Instant paymentCutoff = now.minus(Duration.ofMinutes(POST_PLAY_PAYMENT_WINDOW_MINUTES));
+        List<BookingDocument> overdueCheckedIn;
+        try {
+            overdueCheckedIn = bookingRepo.findByStatusAndEndAtBefore(BookingStatus.CHECKED_IN.name(), paymentCutoff);
+        } catch (Exception e) {
+            log.debug("Không thể quét đơn CHECKED_IN quá hạn thu tiền trên MongoDB: {}", e.getMessage());
+            return;
+        }
+        if (overdueCheckedIn == null || overdueCheckedIn.isEmpty()) {
+            return;
+        }
+
+        for (BookingDocument booking : overdueCheckedIn) {
+            try {
+                handlePostPlayCheckedInBooking(booking, now);
+            } catch (Exception e) {
+                log.warn("Lỗi đối soát sau giờ chơi cho đơn [{}]: {}", booking.getId(), e.getMessage());
+            }
+        }
+    }
+
+    private void handlePostPlayCheckedInBooking(BookingDocument booking, Instant now) {
+        if (booking == null || !BookingStatus.CHECKED_IN.name().equals(booking.getStatus())) {
+            return;
+        }
+        long totalVnd = booking.getPricing() != null ? booking.getPricing().getTotalVnd() : 0L;
+        long paidVnd = booking.getPricing() != null ? booking.getPricing().getPaidVnd() : 0L;
+        long remainingVnd = Math.max(0L, totalVnd - paidVnd);
+
+        // Trường hợp 1: Đã thu đủ 100% -> tự động chuyển COMPLETED để không còn treo "Đang chơi"
+        if (remainingVnd <= 0L) {
+            booking.setStatus(BookingStatus.COMPLETED.name());
+            booking.setPaymentOverdueAt(null);
+            booking.setVersion(booking.getVersion() + 1);
+            booking.setUpdatedAt(now);
+            bookingRepo.save(booking);
+
+            try {
+                if (booking.getUserId() != null && booking.getStartAt() != null) {
+                    bookingHistoryDao.updateStatus(booking.getUserId(), booking.getStartAt(),
+                            booking.getId(), BookingStatus.COMPLETED.name());
+                }
+            } catch (Exception e) {
+                log.warn("Không thể cập nhật booking_history_by_user sang COMPLETED cho đơn [{}]: {}",
+                        booking.getId(), e.getMessage());
+            }
+            try {
+                bookingEventDao.append(booking.getId(), "BOOKING_AUTO_COMPLETED", "SYSTEM_WORKER",
+                        BookingStatus.CHECKED_IN.name(), BookingStatus.COMPLETED.name(),
+                        Map.of("reason", "AUTO_CLOSED_AFTER_1H_WINDOW"));
+            } catch (Exception e) {
+                log.warn("Không thể ghi sự kiện BOOKING_AUTO_COMPLETED cho đơn [{}]: {}",
+                        booking.getId(), e.getMessage());
+            }
+            return;
+        }
+
+        // Trường hợp 2: Quá hạn 1 tiếng sau giờ ra sân mà vẫn chưa thu đủ tiền (chỉ đánh dấu 1 lần)
+        if (booking.getPaymentOverdueAt() != null) {
+            return;
+        }
+        booking.setPaymentOverdueAt(now);
+        String overdueNote = "Quá hạn thu tiền 1 tiếng sau giờ ra sân (còn thiếu " + remainingVnd + "đ)";
+        booking.setNote(booking.getNote() == null || booking.getNote().isBlank()
+                ? overdueNote
+                : booking.getNote() + " | " + overdueNote);
+        booking.setVersion(booking.getVersion() + 1);
+        booking.setUpdatedAt(now);
+        bookingRepo.save(booking);
+
+        // Bật hạn chế yêu cầu trả trước 100% cho các đơn tiếp theo của khách chưa thanh toán đúng hạn
+        if (booking.getUserId() != null) {
+            userRepo.findById(booking.getUserId()).ifPresent(user -> {
+                UserDocument.BookingRestriction restriction = user.getBookingRestriction();
+                if (restriction == null) {
+                    restriction = new UserDocument.BookingRestriction(true, true, now);
+                } else {
+                    restriction.setActive(true);
+                    restriction.setRequirePrepay(true);
+                    if (restriction.getSince() == null) {
+                        restriction.setSince(now);
+                    }
+                }
+                user.setBookingRestriction(restriction);
+                userRepo.save(user);
+            });
+        }
+
+        if (notificationRepo != null && booking.getUserId() != null) {
+            try {
+                NotificationDocument noti = new NotificationDocument();
+                noti.setId(IdGenerator.nextId("01JN"));
+                noti.setUserId(booking.getUserId());
+                noti.setType("PAYMENT_OVERDUE");
+                noti.setTitle("Đơn " + booking.getCode() + " đã quá hạn thanh toán phần còn lại (" + remainingVnd + "đ)");
+                noti.setRefs(Map.of(
+                        "bookingId", booking.getId(),
+                        "facilityId", booking.getFacilityId() != null ? booking.getFacilityId() : "",
+                        "courtId", booking.getCourtId() != null ? booking.getCourtId() : ""
+                ));
+                noti.setCreatedAt(now);
+                notificationRepo.save(noti);
+            } catch (Exception e) {
+                log.warn("Không thể tạo thông báo quá hạn thanh toán cho đơn [{}]: {}", booking.getId(), e.getMessage());
+            }
+        }
+
+        try {
+            bookingEventDao.append(booking.getId(), "PAYMENT_OVERDUE", "SYSTEM_WORKER",
+                    BookingStatus.CHECKED_IN.name(), BookingStatus.CHECKED_IN.name(),
+                    Map.of("remainingVnd", String.valueOf(remainingVnd),
+                            "paymentWindowMinutes", String.valueOf(POST_PLAY_PAYMENT_WINDOW_MINUTES)));
+        } catch (Exception e) {
+            log.warn("Không thể ghi sự kiện PAYMENT_OVERDUE cho đơn [{}]: {}", booking.getId(), e.getMessage());
         }
     }
 
@@ -242,16 +414,21 @@ public class BookingBackgroundWorker {
             return null;
         }
 
-        // Các tác vụ ngoài MongoDB Transaction: trả khung Cassandra, cập nhật history/event, xóa cache, Stream & SSE
+        // Các tác vụ ngoài MongoDB Transaction: trả khung Cassandra (cả sân ghép & sân con nếu có), cập nhật history/event, xóa cache, Stream & SSE
         LocalDate bookingDate = LocalDate.parse(booking.getBookingDate());
         List<String> slots = booking.getSlotStarts() != null ? booking.getSlotStarts() : Collections.emptyList();
-        for (String slotStr : slots) {
-            try {
-                slotStateDao.releaseBookedSlot(booking.getCourtId(), bookingDate,
-                        LocalTime.parse(slotStr, HH_MM), booking.getId());
-            } catch (Exception e) {
-                log.warn("Không thể giải phóng khung [{}] trên Cassandra khi đánh dấu No-Show [{}]: {}",
-                        slotStr, booking.getId(), e.getMessage());
+        List<String> lockedCourts = (booking.getLockedCourtIds() != null && !booking.getLockedCourtIds().isEmpty())
+                ? booking.getLockedCourtIds()
+                : List.of(booking.getCourtId());
+        for (String lockedCourt : lockedCourts) {
+            for (String slotStr : slots) {
+                try {
+                    slotStateDao.releaseBookedSlot(lockedCourt, bookingDate,
+                            LocalTime.parse(slotStr, HH_MM), booking.getId());
+                } catch (Exception e) {
+                    log.warn("Không thể giải phóng khung [{}] sân [{}] trên Cassandra khi đánh dấu No-Show [{}]: {}",
+                            slotStr, lockedCourt, booking.getId(), e.getMessage());
+                }
             }
         }
 
@@ -317,9 +494,17 @@ public class BookingBackgroundWorker {
         List<String> slots = slotsCsv.isBlank()
                 ? Collections.emptyList()
                 : Arrays.stream(slotsCsv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        String lockedCsv = String.valueOf(session.getOrDefault("lockedCourtIds", ""));
+        List<String> lockedCourts = lockedCsv.isBlank()
+                ? (courtId.isBlank() ? Collections.emptyList() : List.of(courtId))
+                : Arrays.stream(lockedCsv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
 
         if (!slots.isEmpty()) {
-            redisLuaExecutor.releaseHold(courtId, bookingDate, slots, holdId);
+            if (lockedCourts.size() <= 1) {
+                redisLuaExecutor.releaseHold(courtId, bookingDate, slots, holdId);
+            } else {
+                redisLuaExecutor.releaseHoldMultiCourt(lockedCourts, bookingDate, slots, holdId);
+            }
         }
         redisTemplate.delete(sessionKey);
 

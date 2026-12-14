@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Khóa học thể thao (Sports Courses) -->
+<section th:fragment="coursesSection" id="courses" class="scr">
+  <div class="card !p-4 sm:!p-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <span class="tag bg-sky-50 border border-sky-200 text-sky-700">Đào tạo &amp; Huấn luyện</span>
+      <h1 class="mt-1.5 text-xl sm:text-2xl font-extrabold text-slate-900">Khóa học các môn thể thao</h1>
+      <p class="mt-0.5 text-xs text-slate-500">Học kỹ thuật bài bản cùng huấn luyện viên theo trình độ phù hợp, lịch học cố định hàng tuần.</p>
+    </div>
+    <button type="button" class="btn2 !py-2 !px-3.5 text-xs sm:text-sm" onclick="refreshProgramViews()">
+      <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+      <span>Làm mới</span>
+    </button>
+  </div>
+
+  <div class="mt-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+      <div class="inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
+        <button id="courseTabAllBtn" type="button" role="tab" aria-selected="true"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm"
+                onclick="switchCourseTab('all')">Danh sách khóa học</button>
+        <button id="courseTabMineBtn" type="button" role="tab" aria-selected="false"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
+                onclick="switchCourseTab('mine')">Khóa học của tôi</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="courseSportFilters" class="flex flex-wrap gap-1.5">
+          <span class="chip on" onclick="filterCoursesSport('ALL', this)">Tất cả môn</span>
+          <span class="chip" onclick="filterCoursesSport('FOOTBALL', this)">Bóng đá</span>
+          <span class="chip" onclick="filterCoursesSport('BADMINTON', this)">Cầu lông</span>
+          <span class="chip" onclick="filterCoursesSport('VOLLEYBALL', this)">Bóng chuyền</span>
+        </div>
+        <select id="courseLevelFilter" class="in !w-auto !py-1.5 !px-3 text-xs font-semibold cursor-pointer" onchange="renderCourses()">
+          <option value="ALL">Mọi trình độ</option>
+          <option value="BEGINNER">Cơ bản</option>
+          <option value="INTERMEDIATE">Trung bình</option>
+          <option value="ADVANCED">Nâng cao</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="courseFeed" class="grid gap-4 lg:grid-cols-2"></div>
+  </div>
+</section>
+</body>
+</html>

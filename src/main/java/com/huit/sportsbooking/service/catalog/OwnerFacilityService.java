@@ -131,11 +131,13 @@ public class OwnerFacilityService {
         }
         data.setLocation(new GeoJsonPoint(request.longitude(), request.latitude()));
         var hours = request.hours();
-        if (hours == null || hours.slotMinutes() == null || hours.slotMinutes() != 60) throw invalid("Hiện hệ thống dùng khung giờ 60 phút");
+        if (hours == null || hours.slotMinutes() == null || (hours.slotMinutes() != 30 && hours.slotMinutes() != 60)) {
+            throw invalid("Hệ thống chỉ hỗ trợ khung giờ 30 phút hoặc 60 phút");
+        }
         LocalTime open = hour(hours.open());
         LocalTime close = hour(hours.close());
         if (!open.isBefore(close)) throw invalid("Giờ mở phải trước giờ đóng trong cùng ngày");
-        data.setHours(new FacilityDocument.Hours(hours.open(), hours.close(), 60));
+        data.setHours(new FacilityDocument.Hours(hours.open(), hours.close(), hours.slotMinutes()));
         if (request.sports() == null || request.sports().isEmpty() || request.sports().size() > 50) throw invalid("Cần từ 1 đến 50 môn thể thao");
         Set<String> sports = new LinkedHashSet<>();
         for (String sport : request.sports()) sports.add(text(sport, "Mã môn", 64).toUpperCase(Locale.ROOT));

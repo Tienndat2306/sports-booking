@@ -53,7 +53,7 @@
           <tr><td class="font-medium text-slate-700">PR-FAC02-FB</td><td>FAC02</td><td>Bóng đá 5</td><td>Tất cả các ngày</td><td><input class="in !w-32" value="200.000"></td><td><input class="in !w-32" value="320.000"></td></tr>
         </tbody>
       </table>
-      <button class="btn mt-4" onclick="alert('Đã lưu bảng giá giờ sân thành công!')">Lưu bảng giá</button>
+      <button type="button" class="btn mt-4" onclick="sbToast('Đã lưu bảng giá giờ sân thành công.', { type: 'success' })">Lưu bảng giá</button>
     </div>
 
     <!-- Tab 3: Chính sách -->
@@ -71,7 +71,7 @@
         <div class="flex items-center gap-2">Mức 2: Báo hủy trước <input class="in !w-20" value="6"> giờ → Hoàn <input class="in !w-20" value="50"> % tiền cọc</div>
         <div class="flex items-center gap-2">Mức 3: Báo hủy trước <input class="in !w-20" value="0"> giờ → Hoàn <input class="in !w-20" value="0"> % tiền cọc</div>
       </div>
-      <button class="btn mt-4" onclick="alert('Đã cập nhật chính sách đặt sân thành công!')">Lưu chính sách</button>
+      <button type="button" class="btn mt-4" onclick="sbToast('Đã cập nhật chính sách đặt sân thành công.', { type: 'success' })">Lưu chính sách</button>
     </div>
 
     <!-- Nhúng Tab 4, 5, 6 từ file maintenance-audit-users.html -->

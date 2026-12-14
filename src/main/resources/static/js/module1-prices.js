@@ -11,6 +11,7 @@
   const DAY_TYPE_LABELS = {
     WEEKDAY: 'Ngày thường',
     WEEKEND: 'Cuối tuần',
+    SUNDAY: 'Chủ nhật',
     HOLIDAY: 'Ngày lễ'
   };
   const BAND_LABELS = {
@@ -258,6 +259,7 @@
       ['', 'Tất cả loại ngày'],
       ['WEEKDAY', 'Ngày thường'],
       ['WEEKEND', 'Cuối tuần'],
+      ['SUNDAY', 'Chủ nhật'],
       ['HOLIDAY', 'Ngày lễ']
     ]);
     const bdFilterObj = makeFilterSelect('uc07-band-filter', 'band', 'Khung giá', [
@@ -488,7 +490,7 @@
     const fDayType = el('select', undefined, 'w-full rounded-xl border border-slate-200 bg-white text-slate-900 py-2.5 px-3 text-sm outline-none focus:border-emerald-600 disabled:bg-slate-100 disabled:text-slate-500');
     fDayType.id = 'uc07-f-daytype';
     fDayType.name = 'dayType';
-    [['WEEKDAY', 'Ngày thường (Thứ 2 – Thứ 6)'], ['WEEKEND', 'Cuối tuần (Thứ 7 & Chủ nhật)'], ['HOLIDAY', 'Ngày lễ']].forEach(([v, t]) => {
+    [['WEEKDAY', 'Ngày thường (Thứ 2 – Thứ 7)'], ['SUNDAY', 'Chủ nhật'], ['WEEKEND', 'Cuối tuần (Thứ 7 & Chủ nhật)'], ['HOLIDAY', 'Ngày lễ']].forEach(([v, t]) => {
       const o = el('option', t); o.value = v; fDayType.append(o);
     });
     dtCol.append(fDayTypeLbl, fDayType);
@@ -1714,8 +1716,8 @@
         showFormError('Khoảng giờ chơi chưa hợp lệ.', 'Từ giờ phải trước Đến giờ trong cùng ngày (chưa hỗ trợ qua đêm).', { focusTarget: toObj.sel });
         return null;
       }
-      if (fac?.hours?.slotMinutes && fac.hours.slotMinutes !== 60) {
-        showFormError('Khung giờ cơ sở chưa phù hợp.', 'Cơ sở cần cấu hình khung 60 phút để thiết lập bảng giá.');
+      if (fac?.hours?.slotMinutes && fac.hours.slotMinutes !== 30 && fac.hours.slotMinutes !== 60) {
+        showFormError('Khung giờ cơ sở chưa phù hợp.', 'Cơ sở cần cấu hình khung 30 phút hoặc 60 phút để thiết lập bảng giá.');
         return null;
       }
       if (fac?.hours?.open && fac?.hours?.close && (fromTime < fac.hours.open || toTime > fac.hours.close)) {

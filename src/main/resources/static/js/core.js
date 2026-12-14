@@ -1,6 +1,6 @@
 /**
  * core.js – Điều hướng Cổng Khách hàng (User Portal - /)
- * Tông màu Trắng & Xanh Lá (Emerald), giao diện thân thiện, chỉ hiển thị tính năng người chơi.
+ * Tông màu Trắng & Xanh Ngọc (Emerald), giao diện thân thiện, hỗ trợ drawer mobile.
  */
 const $ = s => document.querySelector(s);
 
@@ -34,6 +34,20 @@ const userPages = [
     desc: 'Tạo kèo giao lưu, tìm kiếm đối thủ và giao lưu cùng bạn chơi cùng trình độ'
   },
   {
+    id: 'tournaments',
+    label: 'Giải đấu thể thao',
+    icon: 'award',
+    title: 'Giải đấu & Tranh cúp cộng đồng',
+    desc: 'Đăng ký đội đủ thành viên tối thiểu, đóng lệ phí và tranh giải thưởng Top đầu'
+  },
+  {
+    id: 'courses',
+    label: 'Khóa học thể thao',
+    icon: 'graduation-cap',
+    title: 'Khóa học & Huấn luyện thể thao',
+    desc: 'Tham gia các lớp học bài bản theo từng môn thể thao và trình độ cùng HLV'
+  },
+  {
     id: 'auth',
     label: 'Hồ sơ cá nhân',
     icon: 'user-cog',
@@ -41,6 +55,21 @@ const userPages = [
     desc: 'Quản lý thông tin tài khoản, cập nhật trình độ và môn thể thao yêu thích'
   }
 ];
+
+function toggleMobileSidebar() {
+  const sidebar = document.getElementById('appSidebar');
+  const backdrop = document.getElementById('pcDrawerBackdrop');
+  if (!sidebar) return;
+  const open = sidebar.classList.toggle('pc-drawer-open');
+  if (backdrop) backdrop.classList.toggle('show', open);
+}
+
+function closeMobileSidebar() {
+  const sidebar = document.getElementById('appSidebar');
+  const backdrop = document.getElementById('pcDrawerBackdrop');
+  if (sidebar) sidebar.classList.remove('pc-drawer-open');
+  if (backdrop) backdrop.classList.remove('show');
+}
 
 function renderNav() {
   const navEl = $('#nav');
@@ -55,7 +84,7 @@ function renderNav() {
     const iconColor = isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-600';
 
     return `
-      <a href="#${p.id}" data-p="${p.id}" class="group rounded-xl py-2.5 px-3.5 flex items-center gap-3 text-sm transition cursor-pointer ${activeClass}">
+      <a href="#${p.id}" data-p="${p.id}" onclick="closeMobileSidebar()" class="group rounded-xl py-2.5 px-3.5 flex items-center gap-3 text-sm transition cursor-pointer ${activeClass}">
         <i data-lucide="${p.icon}" class="h-4 w-4 shrink-0 ${iconColor}"></i>
         <span class="truncate">${p.label}</span>
       </a>
@@ -74,6 +103,7 @@ function route() {
   const initialTab = window.INITIAL_TAB || 'home';
   const h = location.hash.slice(1) || initialTab;
   document.body.dataset.view = h;
+  closeMobileSidebar();
 
   document.querySelectorAll('.scr').forEach(s => s.classList.toggle('show', s.id === h));
 
@@ -109,12 +139,22 @@ function route() {
     if (typeof renderCheckoutSummary === 'function') renderCheckoutSummary();
     if (typeof startCd === 'function') startCd();
   }
+  if (h === 'match' && typeof refreshMatchViews === 'function') {
+    refreshMatchViews();
+  }
+  if (h === 'tournaments' && typeof renderTournaments === 'function') {
+    renderTournaments();
+  }
+  if (h === 'courses' && typeof renderCourses === 'function') {
+    renderCourses();
+  }
   if (typeof updateActiveHoldBanner === 'function') updateActiveHoldBanner();
   scrollTo(0, 0);
   if (window.lucide) lucide.createIcons();
 }
 
 window.addEventListener('hashchange', route);
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMobileSidebar(); });
 
 function openModal(id) {
   const el = $('#' + id);

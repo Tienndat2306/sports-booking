@@ -19,6 +19,7 @@ public class CourtDocument {
     private String name;
     private String status;          // ACTIVE | MAINTENANCE | INACTIVE
     private int maxPlayers;
+    private List<String> childCourtIds; // Khác rỗng nếu là sân ghép (VD: sân 7 ghép từ 3 sân 5)
     private Map<String, Object> attributes;
     private List<String> amenities;
     private long catalogVersion;
@@ -35,6 +36,8 @@ public class CourtDocument {
     public void setStatus(String status) { this.status = status; }
     public int getMaxPlayers() { return maxPlayers; }
     public void setMaxPlayers(int maxPlayers) { this.maxPlayers = maxPlayers; }
+    public List<String> getChildCourtIds() { return childCourtIds; }
+    public void setChildCourtIds(List<String> childCourtIds) { this.childCourtIds = childCourtIds; }
     public Map<String, Object> getAttributes() { return attributes; }
     public void setAttributes(Map<String, Object> attributes) { this.attributes = attributes; }
     public List<String> getAmenities() { return amenities; }

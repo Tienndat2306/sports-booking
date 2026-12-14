@@ -47,6 +47,22 @@ public class RedisLuaExecutor {
     }
 
     /**
+     * Giữ chỗ nguyên tử xuyên nhiều sân (dùng cho sân ghép 7 người = 3 sân 5 con).
+     */
+    public boolean holdSlotsMultiCourt(List<String> courtIds, String date, List<String> slotStarts, String holdId, int ttlSeconds) {
+        if (courtIds == null || courtIds.isEmpty()) return false;
+        if (courtIds.size() == 1) {
+            return holdSlots(courtIds.get(0), date, slotStarts, holdId, ttlSeconds);
+        }
+        java.util.List<String> allKeys = new java.util.ArrayList<>();
+        for (String cid : courtIds) {
+            allKeys.addAll(RedisKeys.holdSlots(cid, date, slotStarts));
+        }
+        Long result = redisTemplate.execute(holdSlotsScript, allKeys, holdId, String.valueOf(ttlSeconds));
+        return Long.valueOf(1L).equals(result);
+    }
+
+    /**
      * Giải phóng các khóa giữ chỗ thuộc về đúng holdId (release_hold.lua).
      *
      * @return số lượng khung đã được giải phóng
@@ -54,6 +70,22 @@ public class RedisLuaExecutor {
     public long releaseHold(String courtId, String date, List<String> slotStarts, String holdId) {
         List<String> keys = RedisKeys.holdSlots(courtId, date, slotStarts);
         Long result = redisTemplate.execute(releaseHoldScript, keys, holdId);
+        return result != null ? result : 0L;
+    }
+
+    /**
+     * Giải phóng khóa giữ chỗ xuyên nhiều sân (sân ghép + các sân con).
+     */
+    public long releaseHoldMultiCourt(List<String> courtIds, String date, List<String> slotStarts, String holdId) {
+        if (courtIds == null || courtIds.isEmpty()) return 0L;
+        if (courtIds.size() == 1) {
+            return releaseHold(courtIds.get(0), date, slotStarts, holdId);
+        }
+        java.util.List<String> allKeys = new java.util.ArrayList<>();
+        for (String cid : courtIds) {
+            allKeys.addAll(RedisKeys.holdSlots(cid, date, slotStarts));
+        }
+        Long result = redisTemplate.execute(releaseHoldScript, allKeys, holdId);
         return result != null ? result : 0L;
     }
 

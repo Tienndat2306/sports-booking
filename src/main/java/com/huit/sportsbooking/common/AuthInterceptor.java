@@ -28,7 +28,17 @@ public class AuthInterceptor implements HandlerInterceptor {
             response.setHeader("Cache-Control", "no-store");
             return true;
         }
-        if (isPublicRead(request.getMethod(), path)) return true;
+        if (isPublicRead(request.getMethod(), path)) {
+            String optionalAuth = request.getHeader("Authorization");
+            if (optionalAuth != null && !optionalAuth.isBlank()) {
+                try {
+                    request.setAttribute(UserContext.AUTHENTICATED_USER, sessions.authenticate(optionalAuth));
+                } catch (AppException ignored) {
+                    // Cho phép truy cập công khai kể cả khi trình duyệt gửi token hết hạn.
+                }
+            }
+            return true;
+        }
         response.setHeader("Cache-Control", "no-store");
         String authHeader = request.getHeader("Authorization");
         if ((authHeader == null || authHeader.isBlank())
@@ -53,8 +63,15 @@ public class AuthInterceptor implements HandlerInterceptor {
         return "/api/v1/categories".equals(path) || "/api/v1/system/health".equals(path)
                 || "/api/v1/sse/schedule".equals(path) || "/api/v1/facilities".equals(path)
                 || "/api/v1/matches".equals(path)
+                || (path.matches("/api/v1/matches/[^/]+") && !"/api/v1/matches/mine".equals(path))
+                || "/api/v1/tournaments".equals(path)
+                || (path.matches("/api/v1/tournaments/[^/]+") && !"/api/v1/tournaments/mine".equals(path))
+                || "/api/v1/courses".equals(path)
+                || (path.matches("/api/v1/courses/[^/]+") && !"/api/v1/courses/mine".equals(path))
                 || path.matches("/api/v1/facilities/[^/]+")
                 || path.matches("/api/v1/courts/[^/]+/(schedule|reviews|price)")
+                || path.matches("/api/v1/courses/[^/]+/reviews")
+                || path.matches("/api/v1/players/[^/]+/reputation")
                 || path.startsWith("/api/v1/rankings/");
     }
 

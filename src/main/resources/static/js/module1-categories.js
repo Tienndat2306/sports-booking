@@ -57,6 +57,13 @@
       const range = m.open && m.close ? `${m.open} – ${m.close}` : 'Chưa đặt giờ';
       return m.slotMinutes ? `${range} · ${m.slotMinutes} phút/khung` : range;
     }
+    if (row.type === 'AMENITY') {
+      const parts = [];
+      if (m.free === true) parts.push('Miễn phí');
+      if (m.openFrom) parts.push(`Mở từ ${m.openFrom}`);
+      if (m.note) parts.push(String(m.note));
+      return parts.length ? parts.join(' · ') : '—';
+    }
     return '—';
   }
 

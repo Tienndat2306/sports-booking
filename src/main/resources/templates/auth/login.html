@@ -4,61 +4,63 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer-when-downgrade">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Đăng nhập — HUIT Sports</title>
+  <title>Đăng nhập — PlayCourt</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}" href="/images/favicon.svg">
+  <script th:src="@{/js/theme-manager.js?v=20261214c}"></script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.453.0"></script>
   <link rel="stylesheet" th:href="@{/css/member-b.css}">
+  <link rel="stylesheet" th:href="@{/css/playcourt-ui.css}">
+  <link rel="stylesheet" th:href="@{/css/playcourt-themes.css?v=20261214c}">
   <script>
     tailwind.config = {
       theme: {
         extend: {
-          fontFamily: { sans: ['"Inter"', 'system-ui', 'sans-serif'] }
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] }
         }
       }
     };
   </script>
-  <style>
-    html, body { max-width: 100%; overflow-x: hidden; }
-    body { background-color: #f8fafc; color: #0f172a; font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; margin: 0; }
-  </style>
   <script id="google-gsi-sdk" src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
-<body class="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]">
+<body class="min-h-screen flex flex-col text-[#0f172a]">
 
   <!-- Đầu trang -->
   <header class="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
     <a href="/" class="inline-flex items-center gap-3 group min-w-0">
-      <div class="h-10 w-10 rounded-xl bg-[#059669] text-white flex items-center justify-center shadow-sm group-hover:bg-[#047857] transition shrink-0">
-        <i data-lucide="trophy" class="h-5 w-5"></i>
+      <div class="pc-logo-badge h-10 w-10 shrink-0 overflow-hidden">
+        <img th:src="@{/images/playcourt-logo.svg}" src="/images/playcourt-logo.svg" alt="PlayCourt logo" class="h-10 w-10">
       </div>
       <div class="min-w-0">
-        <div class="font-bold text-base tracking-tight text-[#0f172a] leading-snug">HUIT Sports</div>
-        <div class="text-xs font-medium text-slate-500 truncate">Đặt lịch &amp; quản lý sân thể thao</div>
+        <div class="font-extrabold text-lg tracking-tight text-[#0f172a] leading-none">
+          Play<span class="text-emerald-600">Court</span>
+        </div>
+        <div class="text-xs font-medium text-slate-500 mt-0.5 truncate">Đặt lịch &amp; quản lý sân thể thao</div>
       </div>
     </a>
 
-    <a href="/" class="inline-flex items-center justify-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0f172a] hover:border-[#059669] hover:text-[#047857] hover:bg-emerald-50 transition whitespace-nowrap shrink-0">
+    <a href="/" class="btn2 !px-3.5 !py-2 text-xs sm:text-sm whitespace-nowrap shrink-0">
       <i data-lucide="arrow-left" class="h-4 w-4"></i>
       <span>Về trang chủ</span>
     </a>
   </header>
 
   <!-- Nội dung chính -->
-  <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center">
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 flex items-center">
     <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
 
-      <!-- Cột trái: Khung đăng nhập Google -->
-      <section aria-labelledby="loginTitle" class="lg:col-span-6 rounded-2xl border border-[#e2e8f0] bg-white p-6 sm:p-8 shadow-sm flex flex-col justify-between space-y-6">
+      <!-- Cột trái: Khung đăng nhập -->
+      <section aria-labelledby="loginTitle" class="lg:col-span-6 rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-md shadow-slate-200/50 flex flex-col justify-between space-y-6">
         <div class="space-y-6">
           <div class="space-y-2">
-            <div class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
+            <div class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-0.5 text-[11px] font-bold text-[#047857]">
               <i data-lucide="shield-check" class="h-3.5 w-3.5"></i>
-              <span>Tài khoản HUIT Sports</span>
+              <span>Tài khoản PlayCourt</span>
             </div>
-            <h1 id="loginTitle" class="text-2xl sm:text-3xl font-bold text-[#0f172a] tracking-tight">Đăng nhập</h1>
+            <h1 id="loginTitle" class="text-2xl sm:text-3xl font-extrabold text-[#0f172a] tracking-tight">Chào mừng trở lại</h1>
             <p class="text-sm text-slate-600 leading-relaxed">
-              Đăng nhập bằng email/tên tài khoản hoặc Google để đặt sân và quản lý hệ thống.
+              Đăng nhập bằng email, tên tài khoản hoặc Google để đặt sân, ghép kèo và quản lý lịch thi đấu.
             </p>
           </div>
 
@@ -72,26 +74,26 @@
             <div>
               <label for="login-identifier" class="block text-xs font-semibold text-slate-700 mb-1.5">Email hoặc tên đăng nhập</label>
               <input id="login-identifier" type="text" required autocomplete="username" placeholder="Nhập email hoặc tên đăng nhập"
-                     class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#059669] focus:ring-2 focus:ring-emerald-600/15">
+                     class="in !px-3.5 !py-2.5">
             </div>
             <div>
               <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Mật khẩu</label>
               <div class="relative">
                 <input id="login-password" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu"
-                       class="w-full rounded-xl border border-slate-200 bg-white pl-3.5 pr-10 py-2.5 text-sm text-slate-900 outline-none focus:border-[#059669] focus:ring-2 focus:ring-emerald-600/15">
+                       class="in !pl-3.5 !pr-10 !py-2.5">
                 <button id="toggle-login-pw" type="button" aria-label="Hiện mật khẩu" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer">
                   <i data-lucide="eye" class="h-4 w-4"></i>
                 </button>
               </div>
             </div>
-            <button id="pw-login-submit" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition cursor-pointer">
+            <button id="pw-login-submit" type="submit" class="btn w-full !py-2.5 disabled:opacity-55">
               <span>Đăng nhập</span>
             </button>
           </form>
 
-          <div class="relative flex items-center py-1">
+          <div class="relative flex items-center py-0.5">
             <div class="flex-grow border-t border-slate-200"></div>
-            <span class="mx-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Hoặc</span>
+            <span class="mx-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Hoặc tiếp tục với</span>
             <div class="flex-grow border-t border-slate-200"></div>
           </div>
 
@@ -113,14 +115,14 @@
             </div>
 
             <!-- Hộp thông báo trạng thái (chỉ hiện khi đang tải, xác thực hoặc có lỗi) -->
-            <div id="login-status-box" class="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-slate-700">
+            <div id="login-status-box" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-slate-700">
               <span id="login-status-icon" class="shrink-0 mt-0.5"><i data-lucide="loader-2" class="h-4 w-4 animate-spin text-[#059669]"></i></span>
               <div id="login-status" class="font-medium leading-relaxed" role="status" aria-live="polite">Đang tải khung đăng nhập Google…</div>
             </div>
 
             <!-- Nút Thử lại khi không tải được Google / lỗi kết nối -->
             <div id="login-retry-wrap" class="hidden">
-              <button id="login-retry" type="button" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 disabled:cursor-not-allowed px-4 py-2.5 text-sm font-semibold text-white transition cursor-pointer">
+              <button id="login-retry" type="button" class="btn w-full !py-2.5 disabled:opacity-55 disabled:cursor-not-allowed">
                 <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
                 <span>Thử lại</span>
               </button>
@@ -129,36 +131,79 @@
         </div>
 
         <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-          <span class="text-xs text-slate-500">Chưa có tài khoản?</span>
-          <button id="open-register-modal" type="button" class="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-4 py-2 text-xs sm:text-sm font-semibold text-[#047857] transition cursor-pointer">
+          <span class="text-xs text-slate-500">Chưa có tài khoản PlayCourt?</span>
+          <button id="open-register-modal" type="button" class="inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-4 py-2 text-xs sm:text-sm font-bold text-[#047857] transition cursor-pointer">
             Tạo tài khoản mới
           </button>
         </div>
       </section>
 
-      <!-- Cột phải: Hình ảnh sân thực tế -->
-      <aside class="hidden lg:flex lg:col-span-6 rounded-2xl border border-[#e2e8f0] bg-white shadow-sm overflow-hidden flex-col">
-        <div class="relative flex-1 min-h-[260px] bg-slate-100">
-          <img th:src="@{/images/san_bong_da_mini.jpg}" src="/images/san_bong_da_mini.jpg" alt="Cụm sân bóng đá cỏ nhân tạo HUIT Sports" class="w-full h-full object-cover">
-        </div>
-        <div class="p-5 bg-white border-t border-[#e2e8f0] space-y-1">
-          <h2 class="text-sm font-bold text-[#0f172a]">Hệ thống sân thể thao HUIT Sports</h2>
-          <p class="text-xs text-slate-600 leading-relaxed">
-            Tra cứu sân trống theo khung giờ, theo dõi đơn đặt sân và quản lý thông tin cá nhân trên cùng một tài khoản.
-          </p>
+      <!-- Cột phải: Hình ảnh sân thực tế & Điểm nổi bật -->
+      <aside class="hidden lg:flex lg:col-span-6 rounded-2xl border border-slate-200/90 bg-slate-900 shadow-md shadow-slate-200/60 overflow-hidden flex-col relative">
+        <div class="relative flex-1 min-h-[340px]">
+          <img th:src="@{/images/san_bong_da_mini.jpg}" src="/images/san_bong_da_mini.jpg" alt="Cụm sân bóng đá cỏ nhân tạo PlayCourt" class="absolute inset-0 w-full h-full object-cover">
+          <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-emerald-950/25"></div>
+
+          <div class="relative z-10 h-full p-7 flex flex-col justify-between">
+            <div class="inline-flex items-center gap-2 self-start rounded-full bg-white/15 backdrop-blur-md border border-white/25 px-3.5 py-1.5 text-xs font-semibold text-white">
+              <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+              <span>Hệ thống đặt sân trực tuyến PlayCourt</span>
+            </div>
+
+            <div class="space-y-4">
+              <div class="space-y-1.5">
+                <h2 class="text-2xl font-extrabold text-white leading-snug tracking-tight">
+                  Chọn sân trống tức thì, giữ chỗ an toàn trong 5 phút
+                </h2>
+                <p class="text-xs text-slate-200/90 leading-relaxed">
+                  Tra cứu lịch sân trực quan theo khung 60 phút, thanh toán cọc nhanh gọn và kết nối bạn chơi thể thao cùng trình độ.
+                </p>
+              </div>
+
+              <div class="grid grid-cols-1 gap-2.5 pt-1">
+                <div class="flex items-center gap-3 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-white">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/25 text-emerald-300">
+                    <i data-lucide="clock" class="h-4 w-4"></i>
+                  </span>
+                  <div class="text-xs">
+                    <div class="font-bold">Lịch trống thời gian thực</div>
+                    <div class="text-slate-300">Tự động đồng bộ trạng thái khung giờ, tránh đặt trùng</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-white">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/25 text-emerald-300">
+                    <i data-lucide="users" class="h-4 w-4"></i>
+                  </span>
+                  <div class="text-xs">
+                    <div class="font-bold">Cộng đồng &amp; Ghép kèo linh hoạt</div>
+                    <div class="text-slate-300">Tìm đồng đội, tạo kèo giao lưu và đăng ký danh sách chờ</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-white">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/25 text-emerald-300">
+                    <i data-lucide="shield-check" class="h-4 w-4"></i>
+                  </span>
+                  <div class="text-xs">
+                    <div class="font-bold">Chính sách hoàn hủy minh bạch</div>
+                    <div class="text-slate-300">Lưu nguyên chính sách tại thời điểm đặt, đổi lịch thuận tiện</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </aside>
 
     </div>
   </main>
 
-  <!-- Modal Đăng ký tài khoản mới (kiểu Facebook) -->
-  <div id="register-modal" class="hidden fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="regModalTitle">
+  <!-- Modal Đăng ký tài khoản mới -->
+  <div id="register-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="regModalTitle">
     <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
       <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
         <div>
-          <h2 id="regModalTitle" class="text-lg font-bold text-slate-900">Tạo tài khoản mới</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Nhanh chóng và dễ dàng để đặt sân.</p>
+          <h2 id="regModalTitle" class="text-lg font-extrabold text-slate-900">Tạo tài khoản mới</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Nhanh chóng và dễ dàng để đặt sân trên PlayCourt.</p>
         </div>
         <button id="close-register-modal" type="button" aria-label="Đóng" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
           <i data-lucide="x" class="h-5 w-5"></i>
@@ -169,26 +214,22 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="reg-username" class="block text-xs font-semibold text-slate-700 mb-1">Tên đăng nhập</label>
-            <input id="reg-username" type="text" required maxlength="32" autocomplete="username" placeholder="VD: nguyenvana"
-                   class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+            <input id="reg-username" type="text" required maxlength="32" autocomplete="username" placeholder="VD: nguyenvana" class="in !py-2">
           </div>
           <div>
             <label for="reg-email" class="block text-xs font-semibold text-slate-700 mb-1">Email</label>
-            <input id="reg-email" type="email" required autocomplete="email" placeholder="ten@gmail.com"
-                   class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+            <input id="reg-email" type="email" required autocomplete="email" placeholder="ten@gmail.com" class="in !py-2">
           </div>
         </div>
         <div>
           <label for="reg-fullname" class="block text-xs font-semibold text-slate-700 mb-1">Họ và tên</label>
-          <input id="reg-fullname" type="text" required maxlength="150" autocomplete="name" placeholder="Nhập họ và tên"
-                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+          <input id="reg-fullname" type="text" required maxlength="150" autocomplete="name" placeholder="Nhập họ và tên" class="in !py-2">
         </div>
         <div>
           <label for="reg-password" class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu (tối thiểu 6 ký tự)</label>
-          <input id="reg-password" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Tạo mật khẩu"
-                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#059669]">
+          <input id="reg-password" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Tạo mật khẩu" class="in !py-2">
         </div>
-        <button id="pw-reg-submit" type="submit" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-55 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition cursor-pointer">
+        <button id="pw-reg-submit" type="submit" class="btn w-full !py-2.5 disabled:opacity-55">
           <span>Đăng ký</span>
         </button>
       </form>
