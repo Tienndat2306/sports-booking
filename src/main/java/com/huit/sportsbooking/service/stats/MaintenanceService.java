@@ -57,19 +57,21 @@ public class MaintenanceService {
         List<MaintenanceDocument.AffectedBooking> affected = new ArrayList<>();
         List<Map.Entry<LocalDate,LocalTime>> locked = new ArrayList<>();
         Map<String, Set<LocalTime>> occupied = new HashMap<>();
+        int stepMinutes = resolveSlotMinutes(request.getFacilityId());
+        LocalDate todayVn = LocalDate.now(IdGenerator.VN_ZONE);
+        LocalTime nowVn = LocalTime.now(IdGenerator.VN_ZONE);
         for (var window: request.getWindows()) {
             LocalDate day=LocalDate.parse(window.getDay()); LocalTime from=LocalTime.parse(window.getFromSlot()), to=LocalTime.parse(window.getToSlot());
-            if (day.isBefore(LocalDate.now()) || !from.isBefore(to) || from.getMinute()!=0 || to.getMinute()!=0
+            if (day.isBefore(todayVn) || !from.isBefore(to) || from.getMinute() % stepMinutes != 0 || to.getMinute() % stepMinutes != 0
                     || from.isBefore(LocalTime.of(5,0)) || to.isAfter(LocalTime.of(22,0)))
-                throw new AppException(ErrorCode.INVALID_REQUEST,"Ngày hoặc khung giờ bảo trì không hợp lệ (chỉ nhận ngày hiện tại/tương lai, khung tròn giờ 05:00–22:00)");
-            if (day.equals(LocalDate.now()) && !from.isAfter(LocalTime.now()))
+                throw new AppException(ErrorCode.INVALID_REQUEST,"Ngày hoặc khung giờ bảo trì không hợp lệ (chỉ nhận ngày hiện tại/tương lai, khung bội số " + stepMinutes + " phút trong khoảng 05:00–22:00)");
+            if (day.equals(todayVn) && !from.isAfter(nowVn))
                 throw new AppException(ErrorCode.INVALID_REQUEST,"Khung giờ bảo trì trong ngày phải bắt đầu trong tương lai");
             for (BookingDocument booking: bookings.findByCourtIdAndBookingDate(request.getCourtId(),window.getDay())) {
                 if (List.of("CONFIRMED","CHECKED_IN").contains(booking.getStatus()) && booking.getSlotStarts()!=null && booking.getSlotStarts().stream().anyMatch(t -> !LocalTime.parse(t).isBefore(from) && LocalTime.parse(t).isBefore(to))) {
                     var ab=new MaintenanceDocument.AffectedBooking(); ab.setBookingId(booking.getId()); affected.add(ab);
                 }
             }
-            int stepMinutes = resolveSlotMinutes(request.getFacilityId());
             Set<LocalTime> already=occupied.computeIfAbsent(window.getDay(),d->slots.findOccupiedSlots(request.getCourtId(),day).stream().map(x->x.getSlotStart()).collect(java.util.stream.Collectors.toSet()));
             for(LocalTime t=from;t.isBefore(to);t=t.plusMinutes(stepMinutes)) {
                 if(already.contains(t)) continue; // Khung đã đặt được giữ nguyên và liệt kê để chủ sân xử lý.

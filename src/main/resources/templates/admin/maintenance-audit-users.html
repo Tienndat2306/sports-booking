@@ -5,32 +5,79 @@
 <div th:fragment="maintenanceUsersTabs">
   <!-- Tab 4: Lịch bảo trì & Đơn bị ảnh hưởng -->
   <div id="subtab-maintenance" class="admin-subtab hidden">
-    <div th:fragment="maintenanceOnly">
-    <div class="grid gap-3 sm:grid-cols-6 text-sm">
-      <label class="sm:col-span-2">Chọn sân bảo trì
-        <select id="maintenanceCourt" class="in mt-1">
-          <option value="FAC01-FB-01">FAC01-FB-01 · Sân bóng đá 1</option>
-          <option value="FAC01-BM-02" selected>FAC01-BM-02 · Sân cầu lông 2</option>
-          <option value="FAC01-VB-01">FAC01-VB-01 · Sân bóng chuyền 1</option>
-          <option value="FAC02-FB-01">FAC02-FB-01 · Sân bóng đá 2A</option>
-        </select>
-      </label>
-      <label>Ngày bảo trì<input id="maintenanceDay" type="date" class="in mt-1"></label>
-      <label>Từ giờ<input id="maintenanceFrom" class="in mt-1" value="08:00"></label>
-      <label>Đến giờ<input id="maintenanceTo" class="in mt-1" value="10:00"></label>
-      <label>Lý do bảo trì
-        <select id="maintenanceReason" class="in mt-1">
-          <option value="LIGHT">Thay hệ thống đèn</option>
-          <option value="CLEANING">Vệ sinh định kỳ</option>
-          <option value="REPAIR">Bảo dưỡng mặt sân</option>
-          <option value="INCIDENT">Xử lý sự cố kỹ thuật</option>
-        </select>
-      </label>
+    <div th:fragment="maintenanceOnly" class="space-y-4">
+      <div class="grid gap-3 sm:grid-cols-3 text-sm">
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-700">Chọn sân bảo trì</span>
+          <select id="maintenanceCourt" class="in mt-1 cursor-pointer" onchange="onMaintenanceFilterChange()">
+            <option value="FAC01-FB-01">FAC01-FB-01 · Sân bóng đá 1</option>
+            <option value="FAC01-BM-02" selected>FAC01-BM-02 · Sân cầu lông 2</option>
+            <option value="FAC01-VB-01">FAC01-VB-01 · Sân bóng chuyền 1</option>
+            <option value="FAC02-FB-01">FAC02-FB-01 · Sân bóng đá 2A</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-700">Ngày bảo trì</span>
+          <input id="maintenanceDay" type="date" class="in mt-1 cursor-pointer" onchange="onMaintenanceDateChange()">
+        </label>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-700">Lý do bảo trì</span>
+          <select id="maintenanceReason" class="in mt-1 cursor-pointer">
+            <option value="LIGHT">Thay hệ thống đèn</option>
+            <option value="CLEANING">Vệ sinh định kỳ</option>
+            <option value="REPAIR">Bảo dưỡng mặt sân</option>
+            <option value="INCIDENT">Xử lý sự cố kỹ thuật</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- Chọn nhanh ngày bảo trì -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-slate-500">
+          <span class="font-semibold text-slate-700">Chọn nhanh ngày</span>
+          <div class="flex items-center gap-1">
+            <button id="maintPrevDays" type="button" onclick="shiftMaintenanceDays(-7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">‹ Tuần trước</button>
+            <button id="maintNextDays" type="button" onclick="shiftMaintenanceDays(7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Tuần sau ›</button>
+          </div>
+        </div>
+        <div id="maintQuickDays" class="grid grid-cols-7 gap-1.5"></div>
+      </div>
+
+      <!-- Lưới chọn khung giờ bảo trì trực quan -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-700">Chọn khung giờ bảo trì trên lịch sân (bấm 2 mốc để nối liền)</span>
+          <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500">
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Có đơn đặt (chọn khẩn cấp kèm cảnh báo)</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-indigo-200 bg-indigo-50"></span>Sự kiện</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-slate-100"></span>Đã bảo trì / Hết hạn</span>
+          </div>
+        </div>
+        <div id="maintSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2 min-h-[110px]">
+          <div class="col-span-full py-6 text-center text-xs text-slate-500">Đang tải lịch sân…</div>
+        </div>
+      </div>
+
+      <input id="maintenanceFrom" type="hidden">
+      <input id="maintenanceTo" type="hidden">
+
+      <div id="maintSelectionSummary" class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+        <span>Chưa chọn khung giờ bảo trì. Hãy bấm vào các ô khung giờ bên trên.</span>
+      </div>
+      <p id="maintSlotStatus" role="alert" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></p>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="maintSaveBtn" type="button" class="btn disabled:opacity-50 disabled:cursor-not-allowed" disabled onclick="saveMaintenance()">Lưu lịch bảo trì sân</button>
+        <button type="button" class="btn2 !py-2 text-xs" onclick="clearMaintenanceSelection()">Xóa khung đã chọn</button>
+      </div>
+
+      <div id="maintenanceAffected" class="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">Chưa có lịch bảo trì được chọn.</div>
+      <div class="mt-4"><h3 class="font-bold">Lịch bảo trì đang hoạt động</h3><div id="maintenanceList" class="mt-2 space-y-2 text-sm">Đang tải lịch…</div></div>
     </div>
-    <button class="btn mt-3" onclick="saveMaintenance()">Lưu lịch bảo trì sân</button>
-    <div id="maintenanceAffected" class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">Chưa có lịch bảo trì được chọn.</div>
-    <div class="mt-5"><h3 class="font-bold">Lịch bảo trì đang hoạt động</h3><div id="maintenanceList" class="mt-2 space-y-2 text-sm">Đang tải lịch…</div></div>
-  </div>
 
     </div>
 

@@ -69,11 +69,12 @@ public class StatsServiceImpl implements StatsService {
             List<RevenueDaily> rows = revenue(fid, targetMonth);
             if (rows == null) continue;
             for (RevenueDaily row : rows) {
-                long rv = row.getRevenueVnd();
-                long rf = row.getRefundVnd();
+                long rv = row.getRevenueVnd() == null ? 0L : row.getRevenueVnd();
+                long rf = row.getRefundVnd() == null ? 0L : row.getRefundVnd();
+                long bc = row.getBookingCount() == null ? 0L : row.getBookingCount();
                 bookingRev += rv;
                 bookingRefund += rf;
-                bookingCount += row.getBookingCount();
+                bookingCount += bc;
                 if (row.getDay() != null) {
                     long[] acc = byDay.computeIfAbsent(row.getDay().toString(), k -> new long[4]);
                     acc[0] += rv;

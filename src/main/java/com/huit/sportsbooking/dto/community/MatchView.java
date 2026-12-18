@@ -40,7 +40,9 @@ public record MatchView(
         HostContact hostContact,
         List<ExistingMemberView> existingMembers,
         List<ParticipantView> participants,
-        List<JoinRequestView> pendingRequests
+        List<JoinRequestView> pendingRequests,
+        int pendingLeaveCount,
+        List<LeaveRequestView> pendingLeaveRequests
 ) {
     public record ExistingMemberView(
             String userId,
@@ -68,6 +70,15 @@ public record MatchView(
     ) {}
 
     public record JoinRequestView(
+            String playerId,
+            String name,
+            Integer skillLevel,
+            String note,
+            String requestedAt,
+            String phone
+    ) {}
+
+    public record LeaveRequestView(
             String playerId,
             String name,
             Integer skillLevel,

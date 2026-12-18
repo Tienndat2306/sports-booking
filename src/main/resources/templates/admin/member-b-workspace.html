@@ -16,7 +16,7 @@
   <div class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm mt-4">
     <button type="button" class="w-full flex items-center justify-between gap-3 text-left group cursor-pointer"
             aria-expanded="false" aria-controls="b-maintenance"
-            onclick="var p=document.getElementById('b-maintenance'); p.hidden=!p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); var lbl=this.querySelector('[data-maint-toggle]'); if(lbl) lbl.textContent=p.hidden?'Mở rộng':'Thu gọn'; var ic=this.querySelector('[data-maint-chevron]'); if(ic) ic.classList.toggle('rotate-180', !p.hidden);">
+            onclick="var p=document.getElementById('b-maintenance'); p.hidden=!p.hidden; this.setAttribute('aria-expanded', String(!p.hidden)); var lbl=this.querySelector('[data-maint-toggle]'); if(lbl) lbl.textContent=p.hidden?'Mở rộng':'Thu gọn'; var ic=this.querySelector('[data-maint-chevron]'); if(ic) ic.classList.toggle('rotate-180', !p.hidden); if(!p.hidden && typeof initMaintenancePicker === 'function') initMaintenancePicker();">
       <span class="flex items-center gap-3 min-w-0">
         <span class="h-9 w-9 rounded-xl bg-slate-100 text-slate-600 group-hover:bg-emerald-50 group-hover:text-emerald-700 grid place-items-center shrink-0 transition">
           <i data-lucide="wrench" class="h-4 w-4"></i>

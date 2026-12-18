@@ -54,12 +54,18 @@
     return { key: 'surface', code: '', hasBoth: false };
   }
 
-  function extraAttrLabels(attrs) {
+  function isFootballSport(sportCode) {
+    const s = String(sportCode || '').toUpperCase();
+    return s === 'FOOTBALL5' || s === 'FOOTBALL7' || s === 'FOOTBALL';
+  }
+
+  function extraAttrLabels(attrs, sportCode) {
     if (!attrs || typeof attrs !== 'object') return [];
+    const isFootball = isFootballSport(sportCode);
     const labels = [];
     if (attrs.indoor === true) labels.push('Trong nhà');
-    if (attrs.covered === true) labels.push('Có mái che');
-    if (attrs.lighting === true) labels.push('Đèn chiếu sáng');
+    if (!isFootball && attrs.covered === true) labels.push('Có mái che');
+    if (isFootball || attrs.lighting === true) labels.push('Đèn chiếu sáng (mở từ 18:00)');
     if (attrs.size !== undefined && attrs.size !== null && String(attrs.size).trim()) {
       labels.push(`Cỡ ${String(attrs.size).trim()}`);
     }
@@ -467,7 +473,7 @@
     };
     const indoorObj = makeBoolCb('uc06-f-indoor', 'attrIndoor', 'Trong nhà');
     const coveredObj = makeBoolCb('uc06-f-covered', 'attrCovered', 'Có mái che');
-    const lightingObj = makeBoolCb('uc06-f-lighting', 'attrLighting', 'Có đèn chiếu sáng');
+    const lightingObj = makeBoolCb('uc06-f-lighting', 'attrLighting', 'Có đèn (mở từ 18:00)');
     boolGrid.append(indoorObj.lbl, coveredObj.lbl, lightingObj.lbl);
 
     const preservedAttrsBox = el('div', undefined, 'hidden rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600');
@@ -782,7 +788,7 @@
         const actionIcon = readOnlyCourt ? 'eye' : 'pencil';
         const surfInfo = getSurfaceInfo(c.attributes);
         const surfLabel = surfInfo.code ? (surfMap.get(surfInfo.code) || surfInfo.code) : '—';
-        const attrTags = extraAttrLabels(c.attributes);
+        const attrTags = extraAttrLabels(c.attributes, c.sportCode);
         const cAmenities = Array.isArray(c.amenities) ? c.amenities : [];
         const maxPlayersTxt = Number.isInteger(c.maxPlayers) && c.maxPlayers > 0 ? `${c.maxPlayers} người` : '—';
 
@@ -923,7 +929,21 @@
       fSport.disabled = readonlyMode || isEdit;
       fMaxPlayers.disabled = readonlyMode;
       fSurface.disabled = readonlyMode;
-      [indoorObj.cb, coveredObj.cb, lightingObj.cb].forEach(cb => { cb.disabled = readonlyMode; });
+      const footballMode = isFootballSport(fSport.value || editingCourt?.sportCode);
+      indoorObj.cb.disabled = readonlyMode;
+      if (footballMode) {
+        coveredObj.cb.checked = false;
+        coveredObj.cb.disabled = true;
+        coveredObj.lbl.title = 'Sân bóng đá không áp dụng mái che';
+        lightingObj.cb.checked = true;
+        lightingObj.cb.disabled = true;
+        lightingObj.lbl.title = 'Sân bóng đá luôn có đèn chiếu sáng (mở ban đêm từ 18:00)';
+      } else {
+        coveredObj.cb.disabled = readonlyMode;
+        coveredObj.lbl.title = '';
+        lightingObj.cb.disabled = readonlyMode;
+        lightingObj.lbl.title = '';
+      }
       amenGrid.querySelectorAll('input[name="amenities"]').forEach(cb => { cb.disabled = readonlyMode; });
       modalSaveBtn.classList.toggle('hidden', readonlyMode);
     }
@@ -1057,9 +1077,10 @@
 
       // Boolean features: reflect real values without fabricating false for missing fields on submit
       const attrs = court?.attributes || {};
+      const footballSport = isFootballSport(fSport.value || court?.sportCode);
       indoorObj.cb.checked = attrs.indoor === true;
-      coveredObj.cb.checked = attrs.covered === true;
-      lightingObj.cb.checked = attrs.lighting === true;
+      coveredObj.cb.checked = footballSport ? false : attrs.covered === true;
+      lightingObj.cb.checked = footballSport ? true : attrs.lighting === true;
 
       const extraList = preservedOtherAttrs(attrs);
       if (extraList.length) {
@@ -1581,8 +1602,13 @@
         }
       };
       syncBoolAttr(indoorObj.cb, 'indoor');
-      syncBoolAttr(coveredObj.cb, 'covered');
-      syncBoolAttr(lightingObj.cb, 'lighting');
+      if (isFootballSport(sportCode)) {
+        nextAttrs.covered = false;
+        nextAttrs.lighting = true;
+      } else {
+        syncBoolAttr(coveredObj.cb, 'covered');
+        syncBoolAttr(lightingObj.cb, 'lighting');
+      }
 
       const amenities = Array.from(new Set(
         [...amenGrid.querySelectorAll('input[name="amenities"]:checked')].map(c => c.value.trim().toUpperCase())
@@ -1708,6 +1734,7 @@
     });
 
     fSport.addEventListener('change', () => {
+      applyModalLockState();
       if (editingCourt) return;
       const selectedSport = activeSports.find(s => s.code === fSport.value);
       const defMax = selectedSport?.meta?.defaultMaxPlayers;

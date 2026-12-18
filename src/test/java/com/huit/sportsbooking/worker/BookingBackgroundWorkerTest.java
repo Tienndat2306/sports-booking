@@ -181,6 +181,56 @@ class BookingBackgroundWorkerTest {
     }
 
     @Test
+    void processDueNoShows_marksConfirmedBookingPastGracePeriodEvenBeforeEndAt() {
+        when(redisLuaExecutor.popDueItems(eq(RedisKeys.QUEUE_NOSHOW), anyLong(), anyInt()))
+                .thenReturn(List.of());
+        when(mongoTransactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+
+        BookingDocument overdue = new BookingDocument();
+        overdue.setId("01JB-GRACE-PAST");
+        overdue.setCode("BK-20261218-0008");
+        overdue.setFacilityId("FAC01");
+        overdue.setCourtId("FAC01-BM-01");
+        overdue.setUserId("01JU0001");
+        overdue.setBookingDate("2026-12-18");
+        overdue.setSlotStarts(List.of("14:30", "15:00"));
+        overdue.setStartAt(Instant.now().minusSeconds(20 * 60)); // quá 15 phút ân hạn
+        overdue.setEndAt(Instant.now().plusSeconds(40 * 60));    // vẫn chưa tới endAt
+        overdue.setStatus("CONFIRMED");
+        overdue.setVersion(1);
+        BookingDocument.PolicySnapshot snap = new BookingDocument.PolicySnapshot();
+        snap.setGraceMinutes(15);
+        overdue.setPolicySnapshot(snap);
+
+        BookingDocument withinGrace = new BookingDocument();
+        withinGrace.setId("01JB-GRACE-OK");
+        withinGrace.setStartAt(Instant.now().minusSeconds(5 * 60)); // mới trễ 5 phút -> chưa No-Show
+        withinGrace.setEndAt(Instant.now().plusSeconds(55 * 60));
+        withinGrace.setStatus("CONFIRMED");
+        withinGrace.setPolicySnapshot(snap);
+
+        when(bookingRepo.findByStatusAndStartAtBefore(eq("CONFIRMED"), any(Instant.class)))
+                .thenReturn(List.of(overdue, withinGrace));
+        when(bookingRepo.findByStatusAndEndAtBefore(eq("CONFIRMED"), any(Instant.class)))
+                .thenReturn(List.of());
+        when(bookingRepo.findById("01JB-GRACE-PAST")).thenReturn(Optional.of(overdue));
+
+        UserDocument user = new UserDocument();
+        user.setId("01JU0001");
+        user.setNoShowCount(0);
+        when(userRepo.findById("01JU0001")).thenReturn(Optional.of(user));
+        when(policyRepo.findByFacilityIdAndCurrentTrue("FAC01")).thenReturn(Optional.empty());
+
+        worker.processDueNoShows();
+
+        assertEquals("NO_SHOW", overdue.getStatus());
+        assertEquals("CONFIRMED", withinGrace.getStatus());
+        verify(slotStateDao).releaseBookedSlot("FAC01-BM-01", LocalDate.of(2026, 12, 18), LocalTime.of(14, 30), "01JB-GRACE-PAST");
+        verify(slotStateDao).releaseBookedSlot("FAC01-BM-01", LocalDate.of(2026, 12, 18), LocalTime.of(15, 0), "01JB-GRACE-PAST");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void consumeCacheInvalidationEvents_deletesScheduleCacheAndAcknowledges() {
         when(redisTemplate.opsForStream()).thenReturn(streamOperations);

@@ -56,9 +56,21 @@ public class ProgramScheduleBlocker {
                 if (start == null) continue;
                 if (end == null) end = start;
                 if (!day.isBefore(start) && !day.isAfter(end)) {
+                    Set<DayOfWeek> tourDays = parseWeekdays(t.getScheduleText());
+                    if (!tourDays.isEmpty() && !tourDays.contains(day.getDayOfWeek())) {
+                        continue;
+                    }
+                    LocalTime[] range = parseTimeRange(t.getScheduleText());
                     String label = "Giải đấu: " + (t.getTitle() == null ? t.getId() : t.getTitle());
                     for (String slot : allSlotStarts) {
-                        blocked.putIfAbsent(slot, label);
+                        if (range == null) {
+                            blocked.putIfAbsent(slot, label);
+                        } else {
+                            LocalTime slotTime = parseTimeSafe(slot);
+                            if (slotTime != null && !slotTime.isBefore(range[0]) && slotTime.isBefore(range[1])) {
+                                blocked.putIfAbsent(slot, label);
+                            }
+                        }
                     }
                 }
             }
@@ -110,7 +122,7 @@ public class ProgramScheduleBlocker {
         return null;
     }
 
-    static Set<DayOfWeek> parseWeekdays(String scheduleText) {
+    public static Set<DayOfWeek> parseWeekdays(String scheduleText) {
         if (scheduleText == null || scheduleText.isBlank()) return Set.of();
         String s = scheduleText.toLowerCase(Locale.ROOT);
         Set<DayOfWeek> result = EnumSet.noneOf(DayOfWeek.class);
@@ -124,7 +136,7 @@ public class ProgramScheduleBlocker {
         return result;
     }
 
-    static LocalTime[] parseTimeRange(String scheduleText) {
+    public static LocalTime[] parseTimeRange(String scheduleText) {
         if (scheduleText == null || scheduleText.isBlank()) return null;
         Matcher m = TIME_RANGE_PATTERN.matcher(scheduleText);
         if (!m.find()) return null;

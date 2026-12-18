@@ -197,6 +197,29 @@ class OwnerCourtServiceTest {
         verify(courts, never()).insert(any(CourtDocument.class));
     }
 
+    @Test
+    void footballCourtRejectsCoveredAndNoLightingAndForcesDefaults() {
+        when(courts.insert(any(CourtDocument.class))).thenAnswer(call -> call.getArgument(0));
+        when(cache.invalidate("FAC01")).thenReturn(true);
+        when(audit.record(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        var coveredFootball = new ManageCourtRequest("FOOTBALL5", "Sân bóng đá 3", "ACTIVE", 10,
+                Map.of("surface", "CO_NHAN_TAO", "covered", true, "lighting", true), List.of("WC"));
+        assertEquals(ErrorCode.INVALID_REQUEST, assertThrows(AppException.class,
+                () -> service.create("owner", "OWNER", "FAC01", coveredFootball, "ip")).getErrorCode());
+
+        var darkFootball = new ManageCourtRequest("FOOTBALL5", "Sân bóng đá 3", "ACTIVE", 10,
+                Map.of("surface", "CO_NHAN_TAO", "covered", false, "lighting", false), List.of("WC"));
+        assertEquals(ErrorCode.INVALID_REQUEST, assertThrows(AppException.class,
+                () -> service.create("owner", "OWNER", "FAC01", darkFootball, "ip")).getErrorCode());
+
+        var validFootball = new ManageCourtRequest("FOOTBALL5", "Sân bóng đá 3", "ACTIVE", 10,
+                Map.of("surface", "CO_NHAN_TAO"), List.of("WC"));
+        var res = service.create("owner", "OWNER", "FAC01", validFootball, "ip");
+        assertEquals(false, res.court().attributes().get("covered"));
+        assertEquals(true, res.court().attributes().get("lighting"));
+    }
+
     private ManageCourtRequest request() {
         return new ManageCourtRequest(" badminton ", " Sân cầu lông ", "ACTIVE", 4,
                 Map.of("floor", " tham_pvc ", "indoor", true), List.of("wc", "WC"));

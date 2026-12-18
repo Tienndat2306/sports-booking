@@ -228,7 +228,7 @@ class CommunityServiceImplTest {
     }
 
     @Test
-    void leaveMatchNotifiesHostAndRestoresSlot() {
+    void leaveMatchForApprovedMemberCreatesLeaveRequestAndNotifiesHost() {
         authenticate("01JU0003");
         MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
         UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
@@ -237,19 +237,143 @@ class CommunityServiceImplTest {
 
         when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
         when(matches.cancelPendingRequest("MATCH-01", "01JU0003")).thenReturn(null);
-        when(matches.removeParticipant("MATCH-01", "01JU0003")).thenReturn("MATCH-01");
+        when(matches.hasJoined("MATCH-01", "01JU0003")).thenReturn(true);
+        when(matches.findLeaveRequestStatus("MATCH-01", "01JU0003")).thenReturn(null);
+        when(matches.requestToLeave("MATCH-01", "01JU0003", "Bận đột xuất")).thenReturn("MATCH-01");
         when(userMongo.findById("01JU0003")).thenReturn(Optional.of(guest));
+        when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001", "01JU0003"));
+        when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of(
+                new MatchJoinRequestProjection("01JU0003", "Lê Hoàng Cường", "Bận đột xuất", "2026-12-18T10:00:00Z")));
+        when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host, guest));
+
+        MatchView view = service.leaveMatch("MATCH-01", "Bận đột xuất");
+
+        assertEquals("LEAVE_PENDING", view.myStatus());
+        assertEquals(1, view.approvedCount());
+        assertEquals(1, view.remainingSlots());
+        assertEquals(1, view.pendingLeaveCount());
+        assertTrue(view.pendingLeaveRequests().isEmpty()); // Chỉ chủ kèo mới thấy danh sách yêu cầu xin rời
+        assertTrue(view.hostContact().unlocked()); // Thành viên đang chờ duyệt rời vẫn giữ liên hệ để trao đổi chủ kèo
+        verify(matches, never()).removeParticipant(anyString(), anyString());
+        verify(notifications).save(argThat(n -> "MATCH_LEAVE_REQUESTED".equals(n.getType()) && "01JU0001".equals(n.getUserId())));
+        verify(sse).sendToUser(eq("01JU0001"), eq("match-leave-request"), any(NotificationDocument.class));
+    }
+
+    @Test
+    void leaveMatchForPendingJoinRequesterCancelsImmediatelyWithoutHostApproval() {
+        authenticate("01JU0003");
+        MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
+        UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
+        stubFacility();
+
+        when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
+        when(matches.cancelPendingRequest("MATCH-01", "01JU0003")).thenReturn("MATCH-01");
         when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001"));
         when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of());
         when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host));
 
         MatchView view = service.leaveMatch("MATCH-01");
 
         assertEquals("NONE", view.myStatus());
+        verify(matches, never()).requestToLeave(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveLeaveRequestRemovesParticipantRestoresSlotAndNotifiesMember() {
+        authenticate("01JU0001");
+        MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
+        UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
+        stubFacility();
+
+        when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
+        when(matches.approveLeaveRequest("MATCH-01", "01JU0003")).thenReturn("MATCH-01");
+        when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001"));
+        when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of());
+        when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host));
+
+        MatchView view = service.approveLeaveRequest("MATCH-01", "01JU0003");
+
+        assertEquals("HOST", view.myStatus());
         assertEquals(0, view.approvedCount());
         assertEquals(2, view.remainingSlots());
-        verify(notifications).save(argThat(n -> "MATCH_LEFT".equals(n.getType()) && "01JU0001".equals(n.getUserId())));
-        verify(sse).sendToUser(eq("01JU0001"), eq("match-left"), any(NotificationDocument.class));
+        assertEquals(0, view.pendingLeaveCount());
+        verify(notifications).save(argThat(n -> "MATCH_LEAVE_APPROVED".equals(n.getType()) && "01JU0003".equals(n.getUserId())));
+        verify(sse).sendToUser(eq("01JU0003"), eq("match-leave-approved"), any(NotificationDocument.class));
+    }
+
+    @Test
+    void rejectLeaveRequestKeepsParticipantAndNotifiesMember() {
+        authenticate("01JU0001");
+        MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
+        UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
+        UserDocument guest = sampleUser("01JU0003", "Lê Hoàng Cường", "0901000003", "cuong@example.com", 3);
+        stubFacility();
+
+        when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
+        when(matches.rejectLeaveRequest("MATCH-01", "01JU0003")).thenReturn("MATCH-01");
+        when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001", "01JU0003"));
+        when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of());
+        when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host, guest));
+
+        MatchView view = service.rejectLeaveRequest("MATCH-01", "01JU0003");
+
+        assertEquals("HOST", view.myStatus());
+        assertEquals(1, view.approvedCount());
+        assertEquals(1, view.remainingSlots());
+        assertEquals(0, view.pendingLeaveCount());
+        verify(notifications).save(argThat(n -> "MATCH_LEAVE_REJECTED".equals(n.getType()) && "01JU0003".equals(n.getUserId())));
+        verify(sse).sendToUser(eq("01JU0003"), eq("match-leave-rejected"), any(NotificationDocument.class));
+    }
+
+    @Test
+    void cancelLeaveRequestRestoresJoinedStatus() {
+        authenticate("01JU0003");
+        MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
+        UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
+        UserDocument guest = sampleUser("01JU0003", "Lê Hoàng Cường", "0901000003", "cuong@example.com", 3);
+        stubFacility();
+
+        when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
+        when(matches.cancelPendingLeaveRequest("MATCH-01", "01JU0003")).thenReturn("MATCH-01");
+        when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001", "01JU0003"));
+        when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of());
+        when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host, guest));
+
+        MatchView view = service.cancelLeaveRequest("MATCH-01");
+
+        assertEquals("JOINED", view.myStatus());
+        assertEquals(0, view.pendingLeaveCount());
+    }
+
+    @Test
+    void hostSeesPendingLeaveRequestsAndNonHostCannotApproveLeave() {
+        authenticate("01JU0001");
+        MatchNode match = sampleMatch("MATCH-01", "01JU0001", 2, "OPEN");
+        UserDocument host = sampleUser("01JU0001", "Nguyễn Văn An", "0901000001", "an@example.com", 3);
+        UserDocument guest = sampleUser("01JU0003", "Lê Hoàng Cường", "0901000003", "cuong@example.com", 3);
+        stubFacility();
+
+        when(matches.findById("MATCH-01")).thenReturn(Optional.of(match));
+        when(matches.findJoinedPlayerIds("MATCH-01")).thenReturn(List.of("01JU0001", "01JU0003"));
+        when(matches.findPendingRequests("MATCH-01")).thenReturn(List.of());
+        when(matches.findPendingLeaveRequests("MATCH-01")).thenReturn(List.of(
+                new MatchJoinRequestProjection("01JU0003", "Lê Hoàng Cường", "Xin nghỉ sớm", "2026-12-18T10:00:00Z")));
+        when(userMongo.findAllById(anyIterable())).thenReturn(List.of(host, guest));
+
+        MatchView hostView = service.getMatchDetail("MATCH-01");
+        assertEquals(1, hostView.pendingLeaveCount());
+        assertEquals(1, hostView.pendingLeaveRequests().size());
+        assertEquals("01JU0003", hostView.pendingLeaveRequests().get(0).playerId());
+        assertEquals("Xin nghỉ sớm", hostView.pendingLeaveRequests().get(0).note());
+
+        authenticate("01JU0003");
+        AppException ex = assertThrows(AppException.class, () -> service.approveLeaveRequest("MATCH-01", "01JU0003"));
+        assertEquals(ErrorCode.FORBIDDEN, ex.getErrorCode());
     }
 
     @Test

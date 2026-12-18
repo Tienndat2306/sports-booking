@@ -54,6 +54,24 @@ public class SlotStateCassandraDao {
     }
 
     /**
+     * Chuyển quyền sở hữu khung giờ khi đổi lịch có trùng một phần (dời giờ / tăng thời lượng) bằng LWT (IF booking_id = ?).
+     */
+    public boolean transferBookedSlot(String courtId, LocalDate day, LocalTime slotStart,
+                                      String oldBookingId, String newBookingId, String userId) {
+        String cql = """
+                UPDATE slot_state_by_court_day
+                SET booking_id = ?, user_id = ?, updated_at = ?
+                WHERE court_id = ? AND day = ? AND slot_start = ?
+                IF booking_id = ?
+                """;
+        Boolean applied = cqlTemplate.queryForObject(
+                cql, Boolean.class,
+                newBookingId, userId, Instant.now(), courtId, day, slotStart, oldBookingId
+        );
+        return Boolean.TRUE.equals(applied);
+    }
+
+    /**
      * Trả khung giờ có điều kiện khi hủy đơn hoặc không đến (IF booking_id = ?).
      */
     public boolean releaseBookedSlot(String courtId, LocalDate day, LocalTime slotStart, String bookingId) {

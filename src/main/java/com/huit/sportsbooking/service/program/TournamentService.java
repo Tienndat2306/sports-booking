@@ -27,6 +27,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -41,6 +42,9 @@ public class TournamentService {
     private final NotificationMongoRepository notifications;
     private final PaymentCassandraDao paymentDao;
     private final SseHub sseHub;
+
+    @Autowired(required = false)
+    private ScheduleRangeAvailabilityService availabilityService;
 
     public TournamentService(
             TournamentMongoRepository tournaments,
@@ -147,6 +151,24 @@ public class TournamentService {
                     new TournamentDocument.PrizeTier(3, "Hạng Ba", 1_000_000L, "1.000.000đ + Huy chương Đồng")
                 );
 
+        List<String> selectedCourtIds = req.courtIds() != null
+                ? req.courtIds().stream().filter(s -> s != null && !s.isBlank()).map(String::trim).distinct().toList()
+                : List.of();
+        String scheduleText = req.scheduleText() == null ? "" : req.scheduleText().trim();
+
+        if (availabilityService != null && !selectedCourtIds.isEmpty()) {
+            java.time.LocalTime[] range = ProgramScheduleBlocker.parseTimeRange(scheduleText);
+            Set<java.time.DayOfWeek> weekdays = ProgramScheduleBlocker.parseWeekdays(scheduleText);
+            String conflict = availabilityService.findFirstConflictMessage(
+                    selectedCourtIds, start, end, weekdays,
+                    range != null ? range[0] : null,
+                    range != null ? range[1] : null);
+            if (conflict != null) {
+                throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                        "Không thể tạo giải đấu do trùng lịch sân: " + conflict + ". Vui lòng chọn sân hoặc khung giờ khác.");
+            }
+        }
+
         Instant now = Instant.now();
         TournamentDocument doc = new TournamentDocument();
         doc.setId(IdGenerator.nextId("TOUR"));
@@ -158,7 +180,8 @@ public class TournamentService {
         doc.setStartDate(start.toString());
         doc.setEndDate(end.toString());
         doc.setRegistrationDeadline(deadline.toString());
-        doc.setCourtIds(req.courtIds() != null ? req.courtIds().stream().filter(s -> s != null && !s.isBlank()).toList() : List.of());
+        doc.setCourtIds(selectedCourtIds);
+        doc.setScheduleText(scheduleText);
         doc.setMinTeams(minTeams);
         doc.setMaxTeams(req.maxTeams());
         doc.setMinPlayersPerTeam(req.minPlayersPerTeam());
@@ -552,6 +575,7 @@ public class TournamentService {
                 tour.getEndDate(),
                 tour.getRegistrationDeadline(),
                 tour.getCourtIds() != null ? tour.getCourtIds() : List.of(),
+                tour.getScheduleText(),
                 effectiveMinTeams(tour),
                 tour.getMaxTeams(),
                 tour.getMinPlayersPerTeam(),

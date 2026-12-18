@@ -1,14 +1,19 @@
 package com.huit.sportsbooking.service.booking;
 
+import com.huit.sportsbooking.common.AppException;
+import com.huit.sportsbooking.common.ErrorCode;
 import com.huit.sportsbooking.common.RedisStreamPublisher;
 import com.huit.sportsbooking.common.SseHub;
+import com.huit.sportsbooking.dto.booking.BookingResponse;
 import com.huit.sportsbooking.dto.booking.CourtScheduleResponse;
 import com.huit.sportsbooking.dto.booking.HoldSlotsRequest;
 import com.huit.sportsbooking.dto.booking.HoldSlotsResponse;
+import com.huit.sportsbooking.dto.booking.RescheduleBookingRequest;
 import com.huit.sportsbooking.model.cassandra.SlotStateByCourtDay;
 import com.huit.sportsbooking.model.mongo.BookingDocument;
 import com.huit.sportsbooking.model.mongo.CourtDocument;
 import com.huit.sportsbooking.model.mongo.FacilityDocument;
+import com.huit.sportsbooking.model.mongo.PriceRuleDocument;
 import com.huit.sportsbooking.repository.cassandra.BookingEventCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.BookingHistoryCassandraDao;
 import com.huit.sportsbooking.repository.cassandra.PaymentCassandraDao;
@@ -134,7 +139,8 @@ class CompositeCourtBookingTest {
 
         var slot19 = sched.getSlots().stream().filter(s -> "19:00".equals(s.getSlotStart())).findFirst().orElseThrow();
         var slot18 = sched.getSlots().stream().filter(s -> "18:00".equals(s.getSlotStart())).findFirst().orElseThrow();
-        assertEquals("BOOKED", slot19.getStatus());
+        assertEquals("CHILD_BUSY", slot19.getStatus());
+        assertTrue(slot19.getBlockReason() != null && slot19.getBlockReason().contains("FAC01-FB-02"));
         assertEquals("FREE", slot18.getStatus());
     }
 
@@ -179,5 +185,115 @@ class CompositeCourtBookingTest {
         verify(slotStateDao).releaseBookedSlot("FAC01-FB-01", day, LocalTime.of(19, 0), "BK-7");
         verify(slotStateDao).releaseBookedSlot("FAC01-FB-02", day, LocalTime.of(19, 0), "BK-7");
         verify(slotStateDao, never()).tryClaimSlot(eq("FAC01-FB7-01"), any(), any(), any(), any());
+    }
+
+    private CourtDocument child5Court(String id) {
+        CourtDocument c = new CourtDocument();
+        c.setId(id);
+        c.setFacilityId("FAC01");
+        c.setSportCode("FOOTBALL5");
+        c.setName("Sân bóng đá " + id);
+        c.setStatus("ACTIVE");
+        c.setMaxPlayers(10);
+        return c;
+    }
+
+    @Test
+    void childCourtScheduleAndHoldAreBlockedWhenParentCompositeCourtIsBooked() {
+        LocalDate day = LocalDate.now().plusDays(2);
+        CourtDocument fb7 = composite7Court();
+        CourtDocument child1 = child5Court("FAC01-FB-01");
+        when(courtRepo.findById("FAC01-FB-01")).thenReturn(Optional.of(child1));
+        when(courtRepo.findByChildCourtIdsContaining("FAC01-FB-01")).thenReturn(List.of(fb7));
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(sampleFacility()));
+        when(categoryRepo.findByTypeAndActiveTrue("HOLIDAY")).thenReturn(List.of());
+        when(priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(anyString(), anyString(), anyString())).thenReturn(List.of());
+
+        SlotStateByCourtDay occupiedOnParent = new SlotStateByCourtDay();
+        occupiedOnParent.setCourtId("FAC01-FB7-01");
+        occupiedOnParent.setSlotStart(LocalTime.of(19, 0));
+        occupiedOnParent.setStatus("BOOKED");
+        occupiedOnParent.setBookingId("BK-PARENT-7");
+
+        when(slotStateDao.findOccupiedSlots(anyString(), eq(day))).thenReturn(List.of());
+        when(slotStateDao.findOccupiedSlots("FAC01-FB7-01", day)).thenReturn(List.of(occupiedOnParent));
+        when(redisLuaExecutor.incrementRateLimit(anyString(), anyInt())).thenReturn(1L);
+
+        CourtScheduleResponse sched = service.getCourtSchedule("FAC01-FB-01", day);
+        var slot19 = sched.getSlots().stream().filter(s -> "19:00".equals(s.getSlotStart())).findFirst().orElseThrow();
+        assertEquals("BOOKED", slot19.getStatus());
+
+        HoldSlotsRequest req = new HoldSlotsRequest();
+        req.setCourtId("FAC01-FB-01");
+        req.setBookingDate(day);
+        req.setSlotStarts(List.of("19:00"));
+
+        AppException ex = assertThrows(AppException.class, () -> service.createHold(req, "01JU0002"));
+        assertEquals(ErrorCode.SLOT_ALREADY_BOOKED, ex.getErrorCode());
+    }
+
+    @Test
+    void rescheduleToLongerDurationRequiresAdditional30PercentDepositAndRecordsPayment() {
+        LocalDate day = LocalDate.now().plusDays(3);
+        CourtDocument court = child5Court("FAC01-FB-01");
+        when(courtRepo.findById("FAC01-FB-01")).thenReturn(Optional.of(court));
+        when(courtRepo.findByChildCourtIdsContaining("FAC01-FB-01")).thenReturn(List.of());
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(sampleFacility()));
+        when(categoryRepo.findByTypeAndActiveTrue("HOLIDAY")).thenReturn(List.of());
+
+        PriceRuleDocument rule = new PriceRuleDocument();
+        rule.setFacilityId("FAC01");
+        rule.setSportCode("FOOTBALL5");
+        rule.setDayType("WEEKDAY");
+        rule.setFromTime("06:00");
+        rule.setToTime("22:00");
+        rule.setPriceVnd(200_000L);
+        when(priceRuleRepo.findByFacilityIdAndSportCodeAndDayType(eq("FAC01"), eq("FOOTBALL5"), anyString()))
+                .thenReturn(List.of(rule));
+
+        BookingDocument oldBooking = new BookingDocument();
+        oldBooking.setId("BK-OLD-1");
+        oldBooking.setCode("BK-OLD-001");
+        oldBooking.setFacilityId("FAC01");
+        oldBooking.setCourtId("FAC01-FB-01");
+        oldBooking.setSportCode("FOOTBALL5");
+        oldBooking.setUserId("01JU0001");
+        oldBooking.setSource("ONLINE");
+        oldBooking.setBookingDate(day.toString());
+        oldBooking.setSlotStarts(List.of("13:00"));
+        oldBooking.setStatus("CONFIRMED");
+        oldBooking.setPricing(new BookingDocument.Pricing(
+                List.of(new BookingDocument.PriceLine("13:00", 200_000L)),
+                200_000L, 60_000L, 60_000L));
+        oldBooking.setPolicySnapshot(new BookingDocument.PolicySnapshot("POL-1", 1, 30, 15, List.of()));
+        when(bookingRepo.findById("BK-OLD-1")).thenReturn(Optional.of(oldBooking));
+        when(slotStateDao.findOccupiedSlots(anyString(), eq(day))).thenReturn(List.of());
+        when(slotStateDao.tryClaimSlot(eq("FAC01-FB-01"), eq(day), any(), anyString(), eq("01JU0001"))).thenReturn(true);
+
+        // Đổi từ 1h (200k, đã cọc 60k) sang 3h (14:00, 15:00, 16:00 = 600k -> cần cọc 30% = 180k -> phải đóng thêm 120k)
+        RescheduleBookingRequest insufficient = new RescheduleBookingRequest();
+        insufficient.setNewCourtId("FAC01-FB-01");
+        insufficient.setNewBookingDate(day);
+        insufficient.setNewSlotStarts(List.of("14:00", "15:00", "16:00"));
+        AppException ex = assertThrows(AppException.class,
+                () -> service.rescheduleBooking("BK-OLD-1", insufficient, "01JU0001", "CUSTOMER"));
+        assertEquals(ErrorCode.INVALID_REQUEST, ex.getErrorCode());
+        assertTrue(ex.getMessage().contains("120000"));
+
+        RescheduleBookingRequest paidExtra = new RescheduleBookingRequest();
+        paidExtra.setNewCourtId("FAC01-FB-01");
+        paidExtra.setNewBookingDate(day);
+        paidExtra.setNewSlotStarts(List.of("14:00", "15:00", "16:00"));
+        paidExtra.setAdditionalPaidVnd(120_000L);
+        paidExtra.setPaymentMethod("TRANSFER");
+
+        BookingResponse res = service.rescheduleBooking("BK-OLD-1", paidExtra, "01JU0001", "CUSTOMER");
+        assertEquals(600_000L, res.getTotalVnd());
+        assertEquals(180_000L, res.getDepositVnd());
+        assertEquals(180_000L, res.getPaidVnd());
+        assertEquals(420_000L, res.getRemainingVnd());
+        verify(paymentDao).saveDual(
+                argThat(p -> "DEPOSIT".equals(p.getType()) && p.getAmountVnd() == 120_000L),
+                argThat(p -> "DEPOSIT".equals(p.getType()) && p.getAmountVnd() == 120_000L));
     }
 }

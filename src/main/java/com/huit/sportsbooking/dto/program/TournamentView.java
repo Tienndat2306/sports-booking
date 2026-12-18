@@ -17,6 +17,7 @@ public record TournamentView(
         String endDate,
         String registrationDeadline,
         List<String> courtIds,
+        String scheduleText,
         int minTeams,
         int maxTeams,
         int minPlayersPerTeam,

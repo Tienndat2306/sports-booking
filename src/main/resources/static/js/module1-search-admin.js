@@ -48,18 +48,18 @@ const SPORT_LABELS = {
 };
 
 const allCourts = [
-  { id: 'FAC01-FB-01', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 1', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn', off: 220, peak: 350 },
-  { id: 'FAC01-FB-02', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 2', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn', off: 220, peak: 350 },
-  { id: 'FAC01-FB-03', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 3 (Mái che)', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Mái che', off: 220, peak: 350 },
-  { id: 'FAC01-FB7-01', fac: 'FAC01', sport: 'FOOTBALL7', name: 'Sân 7 người Tân Phú (Ghép Sân 1–2–3)', maxPlayers: 14, childCourtIds: ['FAC01-FB-01', 'FAC01-FB-02', 'FAC01-FB-03'], attr: 'Ghép 3 sân 5 · Cỏ nhân tạo 7x7 · Có đèn', off: 600, peak: 900 },
+  { id: 'FAC01-FB-01', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 1', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 220, peak: 350 },
+  { id: 'FAC01-FB-02', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 2', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 220, peak: 350 },
+  { id: 'FAC01-FB-03', fac: 'FAC01', sport: 'FOOTBALL5', name: 'Sân bóng đá 3', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 220, peak: 350 },
+  { id: 'FAC01-FB7-01', fac: 'FAC01', sport: 'FOOTBALL7', name: 'Sân 7 người Tân Phú (Ghép Sân 1–2–3)', maxPlayers: 14, childCourtIds: ['FAC01-FB-01', 'FAC01-FB-02', 'FAC01-FB-03'], attr: 'Ghép 3 sân 5 · Cỏ nhân tạo 7x7 · Có đèn (mở từ 18:00)', off: 600, peak: 900 },
   { id: 'FAC01-BM-01', fac: 'FAC01', sport: 'BADMINTON', name: 'Sân cầu lông 1', maxPlayers: 4, attr: 'Trong nhà · Thảm PVC · Điều hòa', off: 80, peak: 120 },
   { id: 'FAC01-BM-02', fac: 'FAC01', sport: 'BADMINTON', name: 'Sân cầu lông 2', maxPlayers: 4, attr: 'Trong nhà · Thảm PVC · Điều hòa', off: 80, peak: 120 },
   { id: 'FAC01-BM-03', fac: 'FAC01', sport: 'BADMINTON', name: 'Sân cầu lông 3', maxPlayers: 4, attr: 'Trong nhà · Thảm PVC', off: 80, peak: 120 },
-  { id: 'FAC01-VB-01', fac: 'FAC01', sport: 'VOLLEYBALL', name: 'Sân bóng chuyền 1', maxPlayers: 12, attr: 'Ngoài trời · Sân cát · Có đèn', off: 180, peak: 260 },
-  { id: 'FAC02-FB-01', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2A', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn', off: 200, peak: 320 },
-  { id: 'FAC02-FB-02', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2B', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn', off: 200, peak: 320 },
-  { id: 'FAC02-FB-03', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2C (Mái che)', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Mái che', off: 200, peak: 320 },
-  { id: 'FAC02-FB7-01', fac: 'FAC02', sport: 'FOOTBALL7', name: 'Sân 7 người Tân Bình (Ghép 2A–2B–2C)', maxPlayers: 14, childCourtIds: ['FAC02-FB-01', 'FAC02-FB-02', 'FAC02-FB-03'], attr: 'Ghép 3 sân 5 · Cỏ nhân tạo 7x7 · Có đèn', off: 560, peak: 840 }
+  { id: 'FAC01-VB-01', fac: 'FAC01', sport: 'VOLLEYBALL', name: 'Sân bóng chuyền 1', maxPlayers: 12, attr: 'Ngoài trời · Sân cát · Có đèn (mở từ 18:00)', off: 180, peak: 260 },
+  { id: 'FAC02-FB-01', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2A', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 200, peak: 320 },
+  { id: 'FAC02-FB-02', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2B', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 200, peak: 320 },
+  { id: 'FAC02-FB-03', fac: 'FAC02', sport: 'FOOTBALL5', name: 'Sân bóng đá 2C', maxPlayers: 10, attr: 'Cỏ nhân tạo 5x5 · Có đèn (mở từ 18:00)', off: 200, peak: 320 },
+  { id: 'FAC02-FB7-01', fac: 'FAC02', sport: 'FOOTBALL7', name: 'Sân 7 người Tân Bình (Ghép 2A–2B–2C)', maxPlayers: 14, childCourtIds: ['FAC02-FB-01', 'FAC02-FB-02', 'FAC02-FB-03'], attr: 'Ghép 3 sân 5 · Cỏ nhân tạo 7x7 · Có đèn (mở từ 18:00)', off: 560, peak: 840 }
 ];
 
 let activeSearchLocation = null;
@@ -213,14 +213,16 @@ function useMyLocation() {
 
 function formatCourtAttrSummary(court) {
   const attrs = court?.attributes || {};
+  const sport = String(court?.sportCode || court?.sport || '').toUpperCase();
+  const isFootball = sport === 'FOOTBALL5' || sport === 'FOOTBALL7' || sport === 'FOOTBALL';
   const parts = [];
   const surfaceMap = { CO_NHAN_TAO: 'Cỏ nhân tạo', THAM_PVC: 'Thảm PVC', CAT: 'Sân cát' };
   if (attrs.surface) parts.push(surfaceMap[attrs.surface] || attrs.surface);
   if (attrs.size) parts.push(attrs.size);
   if (attrs.indoor) parts.push('Trong nhà');
-  if (attrs.lighting) parts.push('Có đèn');
-  if (attrs.covered) parts.push('Mái che');
-  if (attrs.ac) parts.push('Điều hòa');
+  if (isFootball || attrs.lighting) parts.push('Có đèn (mở từ 18:00)');
+  if (!isFootball && attrs.covered) parts.push('Mái che');
+  if (attrs.ac || attrs.airConditioned) parts.push('Điều hòa');
   return parts.length ? parts.join(' · ') : (SPORT_LABELS[court?.sportCode] || 'Sân thể thao');
 }
 

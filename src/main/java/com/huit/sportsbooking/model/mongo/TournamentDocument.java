@@ -22,6 +22,7 @@ public class TournamentDocument {
     private String endDate;             // YYYY-MM-DD
     private String registrationDeadline;// YYYY-MM-DD
     private List<String> courtIds;
+    private String scheduleText;        // VD: "08:00 – 17:00" hoặc "Cả ngày · 06:00 – 22:00"
     private int minTeams;
     private int maxTeams;
     private int minPlayersPerTeam;
@@ -118,6 +119,8 @@ public class TournamentDocument {
     public void setRegistrationDeadline(String registrationDeadline) { this.registrationDeadline = registrationDeadline; }
     public List<String> getCourtIds() { return courtIds; }
     public void setCourtIds(List<String> courtIds) { this.courtIds = courtIds; }
+    public String getScheduleText() { return scheduleText; }
+    public void setScheduleText(String scheduleText) { this.scheduleText = scheduleText; }
     public int getMinTeams() { return minTeams; }
     public void setMinTeams(int minTeams) { this.minTeams = minTeams; }
     public int getMaxTeams() { return maxTeams; }

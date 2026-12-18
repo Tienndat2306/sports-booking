@@ -101,11 +101,16 @@ function go(p) {
 
 function route() {
   const initialTab = window.INITIAL_TAB || 'home';
-  const h = location.hash.slice(1) || initialTab;
+  let h = location.hash.slice(1) || initialTab;
+  if (h === 'my') h = 'bookings';
+  const screens = Array.from(document.querySelectorAll('.scr'));
+  if (screens.length && !screens.some(s => s.id === h)) {
+    h = initialTab;
+  }
   document.body.dataset.view = h;
   closeMobileSidebar();
 
-  document.querySelectorAll('.scr').forEach(s => s.classList.toggle('show', s.id === h));
+  screens.forEach(s => s.classList.toggle('show', s.id === h));
 
   document.querySelectorAll('#nav a').forEach(a => {
     const isActive = a.dataset.p === h || (h === 'checkout' && a.dataset.p === 'schedule');
@@ -138,6 +143,9 @@ function route() {
   if (h === 'checkout') {
     if (typeof renderCheckoutSummary === 'function') renderCheckoutSummary();
     if (typeof startCd === 'function') startCd();
+  }
+  if (h === 'bookings' && typeof loadMyBookings === 'function') {
+    loadMyBookings();
   }
   if (h === 'match' && typeof refreshMatchViews === 'function') {
     refreshMatchViews();

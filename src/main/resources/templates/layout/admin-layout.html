@@ -94,8 +94,14 @@
               <button type="button" data-dur="180" onclick="selectMatchDurationPreset(180)" class="m-dur-btn rounded-lg border px-2 py-1 text-[11px] font-semibold transition">180p (3h)</button>
             </div>
 
-            <p class="text-[11px] text-slate-500">Bấm giờ bắt đầu để chọn nhanh theo thời lượng, bấm thêm ô phía sau để tự động nối liền nhiều giờ tùy ý (tối đa 6 giờ, đến 22:00).</p>
-            <div id="mTimeSlots" class="grid grid-cols-4 sm:grid-cols-8 gap-1.5"></div>
+            <p class="text-[11px] text-slate-500">Bấm bất kỳ khung trống nào để chọn giờ bắt đầu (tối thiểu 60p); bấm ô liền kế tiếp hoặc chọn nút Thời lượng nhanh để tăng giờ (tối đa 6 giờ, đến 22:00).</p>
+            <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Đã đặt / Đang chơi</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-indigo-200 bg-indigo-50"></span>Sự kiện / Bảo trì</span>
+            </div>
+            <div id="mTimeSlots" class="grid grid-cols-4 sm:grid-cols-6 gap-1.5"></div>
             <input id="mTime" type="hidden">
             <input id="mEndTime" type="hidden">
           </div>
@@ -191,7 +197,7 @@
   <!-- Modal 2b: Gửi yêu cầu xin tham gia kèo -->
   <div id="joinMatchModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
        onclick="if (event.target === this) closeModal('joinMatchModal')">
-    <div class="card w-full max-w-md space-y-4 !p-5 shadow-2xl">
+    <div class="card w-full max-w-md max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
       <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
           <span class="tag bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px]">Xin tham gia kèo</span>
@@ -210,6 +216,32 @@
       <div class="flex justify-end gap-2">
         <button type="button" class="btn2" onclick="closeModal('joinMatchModal')">Hủy</button>
         <button type="button" id="joinMatchSubmit" class="btn" onclick="submitJoinMatchRequest()">Gửi yêu cầu tham gia</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2b-2: Gửi yêu cầu xin rời kèo (cần chủ kèo xác nhận) -->
+  <div id="leaveMatchModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+       onclick="if (event.target === this) closeModal('leaveMatchModal')">
+    <div class="card w-full max-w-md max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <span class="tag bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">Xin rời kèo</span>
+          <h3 id="leaveMatchTitle" class="mt-1 text-base font-extrabold text-slate-900">Gửi yêu cầu rời kèo</h3>
+        </div>
+        <button type="button" onclick="closeModal('leaveMatchModal')" class="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
+      </div>
+      <div id="leaveMatchMeta" class="rounded-xl bg-slate-50 border border-slate-200/80 p-3 text-xs text-slate-600 space-y-1"></div>
+      <label class="block text-sm">
+        <span class="font-semibold text-slate-800">Lý do gửi chủ kèo (tùy chọn)</span>
+        <textarea id="leaveMatchNote" rows="3" maxlength="200" class="in mt-1.5" placeholder="Ví dụ: Mình có việc bận đột xuất, đã nhắn báo chủ kèo trước."></textarea>
+      </label>
+      <p class="rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2 text-xs text-amber-800">
+        Bạn đã được chủ kèo duyệt tham gia, nên yêu cầu rời kèo cần <b>chủ kèo xác nhận cho phép</b> thì vị trí của bạn mới được giải phóng khỏi kèo.
+      </p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn2" onclick="closeModal('leaveMatchModal')">Giữ lại</button>
+        <button type="button" id="leaveMatchSubmit" class="btn !bg-rose-600 hover:!bg-rose-700" onclick="submitLeaveMatchRequest()">Gửi yêu cầu rời kèo</button>
       </div>
     </div>
   </div>
@@ -309,58 +341,60 @@
   </div>
 
   <!-- Modal 2f: Đăng ký Khóa học thể thao -->
-  <div id="courseEnrollModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+  <div id="courseEnrollModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-3 sm:p-4 overflow-y-auto"
        onclick="if (event.target === this) closeModal('courseEnrollModal')">
-    <div class="card w-full max-w-md space-y-4 !p-5 shadow-2xl">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+    <div class="card w-full max-w-lg max-h-[calc(100dvh_-_1.5rem)] flex flex-col !p-5 shadow-2xl">
+      <div class="shrink-0 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
           <span class="tag bg-sky-50 border border-sky-200 text-sky-700 text-[11px]">Đăng ký khóa học</span>
           <h3 id="ceTitle" class="mt-1 text-base font-extrabold text-slate-900">Tham gia khóa học</h3>
         </div>
-        <button type="button" onclick="closeModal('courseEnrollModal')" class="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
+        <button type="button" onclick="closeModal('courseEnrollModal')" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">✕</button>
       </div>
-      <div id="ceMeta" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 space-y-1"></div>
-      <div class="space-y-3 text-sm">
-        <label class="block">
-          <span class="font-semibold text-slate-800">Họ tên học viên</span>
-          <input id="ceName" class="in mt-1" placeholder="Tự động dùng tên hồ sơ nếu bỏ trống">
-        </label>
-        <label class="block">
-          <span class="font-semibold text-slate-800">Số điện thoại liên hệ</span>
-          <input id="cePhone" class="in mt-1" placeholder="0901xxxxxx">
-        </label>
-        <label class="block">
-          <span class="font-semibold text-slate-800">Phương thức thanh toán học phí</span>
-          <select id="cePayMethod" class="in mt-1">
-            <option value="TRANSFER">Chuyển khoản ngân hàng (VietQR)</option>
-            <option value="EWALLET">Ví điện tử (MoMo / ZaloPay)</option>
-          </select>
-        </label>
-        <label class="block">
-          <span class="font-semibold text-slate-800">Mục tiêu / ghi chú (tùy chọn)</span>
-          <input id="ceNote" class="in mt-1" placeholder="VD: Mới tập, muốn cải thiện kỹ thuật cơ bản">
-        </label>
+      <div class="flex-1 min-h-0 overflow-y-auto space-y-4 py-3 pr-1">
+        <div id="ceMeta" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 space-y-1"></div>
+        <div class="space-y-3 text-sm">
+          <label class="block">
+            <span class="font-semibold text-slate-800">Họ tên học viên</span>
+            <input id="ceName" class="in mt-1" placeholder="Tự động dùng tên hồ sơ nếu bỏ trống">
+          </label>
+          <label class="block">
+            <span class="font-semibold text-slate-800">Số điện thoại liên hệ</span>
+            <input id="cePhone" class="in mt-1" placeholder="0901xxxxxx">
+          </label>
+          <label class="block">
+            <span class="font-semibold text-slate-800">Phương thức thanh toán học phí</span>
+            <select id="cePayMethod" class="in mt-1">
+              <option value="TRANSFER">Chuyển khoản ngân hàng (VietQR)</option>
+              <option value="EWALLET">Ví điện tử (MoMo / ZaloPay)</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="font-semibold text-slate-800">Mục tiêu / ghi chú (tùy chọn)</span>
+            <input id="ceNote" class="in mt-1" placeholder="VD: Mới tập, muốn cải thiện kỹ thuật cơ bản">
+          </label>
+        </div>
+        <div class="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
+          <span class="font-semibold text-emerald-900">Học phí trọn khóa:</span>
+          <b id="ceFeeDisplay" class="text-base text-emerald-800 tabular-nums">0đ</b>
+        </div>
+        <div id="ceVietQrBox"></div>
       </div>
-      <div class="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
-        <span class="font-semibold text-emerald-900">Học phí trọn khóa:</span>
-        <b id="ceFeeDisplay" class="text-base text-emerald-800 tabular-nums">0đ</b>
-      </div>
-      <div id="ceVietQrBox"></div>
-      <div class="flex justify-end gap-2">
+      <div class="shrink-0 flex justify-end gap-2 border-t border-slate-100 pt-3">
         <button type="button" class="btn2" onclick="closeModal('courseEnrollModal')">Hủy</button>
         <button type="button" id="ceSubmitBtn" class="btn" onclick="submitCourseEnrollment()">Thanh toán &amp; Đăng ký học</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal 3: Đặt hộ tại quầy cho khách vãng lai (UC15) -->
+  <!-- Modal 3: Đặt hộ tại quầy cho khách vãng lai (UC15) — Chọn khung giờ trực quan -->
   <div id="walkinModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
        onclick="if (event.target === this) closeModal('walkinModal')">
-    <div class="card w-full max-w-lg max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
+    <div class="card w-full max-w-2xl max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
       <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
           <b class="text-lg font-extrabold text-slate-900">Đặt sân tại quầy – Khách vãng lai</b>
-          <p class="text-xs text-slate-500 mt-0.5">Chốt sân trực tiếp tại quầy POS (hỗ trợ 60p / 90p / 120p)</p>
+          <p class="text-xs text-slate-500 mt-0.5">Chọn sân, ngày và khung giờ còn trống trực tiếp trên lịch sân thực tế</p>
         </div>
         <button type="button" onclick="closeModal('walkinModal')" aria-label="Đóng" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">✕</button>
       </div>
@@ -373,32 +407,60 @@
           <span class="text-xs font-semibold text-slate-700">Số điện thoại liên hệ</span>
           <input id="wkPhone" class="in mt-1" placeholder="VD: 0901234567">
         </label>
-        <label class="block sm:col-span-2">
+        <label class="block">
           <span class="text-xs font-semibold text-slate-700">Chọn sân</span>
-          <select id="wkCourt" class="in mt-1 cursor-pointer">
+          <select id="wkCourt" class="in mt-1 cursor-pointer" onchange="onWalkinFilterChange()">
             <option value="FAC01-FB-01">FAC01-FB-01 · Sân bóng đá 1</option>
           </select>
         </label>
         <label class="block">
           <span class="text-xs font-semibold text-slate-700">Ngày thi đấu</span>
-          <input id="wkDate" type="date" class="in mt-1 cursor-pointer">
+          <input id="wkDate" type="date" class="in mt-1 cursor-pointer" onchange="onWalkinDateChange()">
         </label>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="block">
-            <span class="text-xs font-semibold text-slate-700">Giờ bắt đầu</span>
-            <select id="wkSlot" class="in mt-1 cursor-pointer"></select>
-          </label>
-          <label class="block">
-            <span class="text-xs font-semibold text-slate-700">Thời lượng</span>
-            <select id="wkDuration" class="in mt-1 cursor-pointer">
-              <option value="60">60 phút (1h)</option>
-              <option value="90" selected>90 phút (1h30)</option>
-              <option value="120">120 phút (2h)</option>
-              <option value="150">150 phút (2h30)</option>
-              <option value="180">180 phút (3h)</option>
-            </select>
-          </label>
+      </div>
+
+      <!-- Chọn nhanh ngày -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-slate-500">
+          <span class="font-semibold text-slate-700">Chọn nhanh ngày</span>
+          <div class="flex items-center gap-1">
+            <button id="wkPrevDays" type="button" onclick="shiftWalkinDays(-7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">‹ Tuần trước</button>
+            <button id="wkNextDays" type="button" onclick="shiftWalkinDays(7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Tuần sau ›</button>
+          </div>
         </div>
+        <div id="wkQuickDays" class="grid grid-cols-7 gap-1.5"></div>
+      </div>
+
+      <!-- Lưới chọn khung giờ trống trực quan -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-700">Chọn khung giờ trống (tối thiểu 60 phút, bấm thêm để nối liền)</span>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Đã đặt / Đang chơi</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-indigo-200 bg-indigo-50"></span>Sự kiện / Bảo trì</span>
+          </div>
+        </div>
+        <div id="wkSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 min-h-[120px]"></div>
+      </div>
+
+      <!-- Tóm tắt khung giờ & tạm tính tiền -->
+      <div id="wkSlotSummary" class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-600">Khung giờ đã chọn:</span>
+          <b id="wkSelectedRangeText" class="text-slate-900">Chưa chọn khung giờ</b>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-600">Tạm tính tiền sân:</span>
+          <b id="wkEstimatedTotal" class="text-emerald-800 tabular-nums">—</b>
+        </div>
+      </div>
+      <p id="wkSlotStatus" role="alert" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></p>
+
+      <div class="grid gap-3 sm:grid-cols-2 text-sm">
         <label class="block">
           <span class="text-xs font-semibold text-slate-700">Hình thức thu tiền</span>
           <select id="wkMethod" class="in mt-1 cursor-pointer">
@@ -422,14 +484,76 @@
       </div>
       <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
         <button type="button" class="btn2" onclick="closeModal('walkinModal')">Hủy</button>
-        <button type="button" class="btn" onclick="submitWalkinBooking()">Chốt sân &amp; Tạo đơn</button>
+        <button id="wkSubmitBtn" type="button" disabled class="btn disabled:opacity-50 disabled:cursor-not-allowed" onclick="submitWalkinBooking()">Chốt sân &amp; Tạo đơn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3b: Xử lý đơn bị ảnh hưởng bảo trì (Đổi sân / Đổi giờ trực quan) -->
+  <div id="maintResolveModal" role="dialog" aria-modal="true" aria-labelledby="mrModalTitle"
+       class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
+       onclick="if (event.target === this) closeMaintResolveModal()">
+    <div class="card w-full max-w-2xl max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="mrModalTitle" class="text-lg font-extrabold text-slate-900">Đổi sân / Đổi giờ cho đơn bị ảnh hưởng</h3>
+          <p id="mrModalSubtitle" class="text-xs text-slate-500 mt-0.5">Chọn sân và khung giờ còn trống trực tiếp trên lịch sân</p>
+        </div>
+        <button type="button" onclick="closeMaintResolveModal()" aria-label="Đóng" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">✕</button>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-2 text-sm">
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-700">Sân thay thế</span>
+          <select id="mrCourt" class="in mt-1 cursor-pointer" onchange="onMaintResolveFilterChange()"></select>
+        </label>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-700">Ngày thi đấu mới</span>
+          <input id="mrDate" type="date" class="in mt-1 cursor-pointer" onchange="onMaintResolveDateChange()">
+        </label>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-slate-500">
+          <span class="font-semibold text-slate-700">Chọn nhanh ngày</span>
+          <div class="flex items-center gap-1">
+            <button id="mrPrevDays" type="button" onclick="shiftMaintResolveDays(-7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">‹ Tuần trước</button>
+            <button id="mrNextDays" type="button" onclick="shiftMaintResolveDays(7)"
+                    class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">Tuần sau ›</button>
+          </div>
+        </div>
+        <div id="mrQuickDays" class="grid grid-cols-7 gap-1.5"></div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-slate-700">Chọn khung giờ trống mới</span>
+          <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Đã đặt / Bận</span>
+          </div>
+        </div>
+        <div id="mrSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 min-h-[120px]"></div>
+      </div>
+
+      <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs flex items-center justify-between gap-2">
+        <span class="text-slate-600">Lịch mới đã chọn:</span>
+        <b id="mrSelectedSummary" class="text-slate-900">Chưa chọn khung giờ</b>
+      </div>
+      <p id="mrStatus" role="alert" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"></p>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" class="btn2" onclick="closeMaintResolveModal()">Quay lại</button>
+        <button id="mrSubmitBtn" type="button" disabled class="btn disabled:opacity-50 disabled:cursor-not-allowed" onclick="submitMaintResolveModal()">Xác nhận đổi lịch</button>
       </div>
     </div>
   </div>
 
   <!-- Modal 4: Lịch sử sự kiện đơn hàng -->
   <div id="eventModal" class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4">
-    <div class="card w-full max-w-lg space-y-3">
+    <div class="card w-full max-w-lg max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-3">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
         <b class="text-lg text-slate-800" id="eventModalTitle">Lịch sử sự kiện đơn hàng</b>
         <button type="button" onclick="closeModal('eventModal')" class="text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Đóng">✕</button>
@@ -498,24 +622,45 @@
           <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-500">
             <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
             <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
-            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-sky-300 bg-sky-50"></span>Đơn cũ</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-sky-300 bg-sky-50"></span>Đơn cũ (bấm chọn để dời/tăng giờ)</span>
             <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Đã đặt / Giữ</span>
           </div>
         </div>
         <div id="rsSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 min-h-[120px]"></div>
       </div>
 
-      <!-- Tóm tắt giá mới & tiền cọc chuyển sang -->
-      <div id="rsSummaryBox" class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-1.5">
+      <!-- Tóm tắt giá mới, tiền cọc 30% & chênh lệch cần đóng thêm -->
+      <div id="rsSummaryBox" class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-slate-600">Khung giờ mới đã chọn:</span>
           <span id="rsSelectedSlotsText" class="font-bold text-slate-900">Chưa chọn khung giờ</span>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-1.5">
-          <span>Giá đơn mới: <b id="rsNewTotal" class="text-slate-900">—</b></span>
-          <span>Đã trả chuyển sang: <b id="rsCarriedPaid" class="text-emerald-700">—</b></span>
-          <span>Còn lại dự kiến: <b id="rsEstimatedRemaining" class="text-slate-900">—</b></span>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 border-t border-emerald-200/70 pt-2">
+          <div><span class="text-slate-500">Giá đơn mới:</span> <b id="rsNewTotal" class="text-slate-900">—</b></div>
+          <div><span id="rsNewDepositLabel" class="text-slate-500">Cọc mới (30%):</span> <b id="rsNewDeposit" class="text-slate-900">—</b></div>
+          <div><span class="text-slate-500">Đã trả chuyển sang:</span> <b id="rsCarriedPaid" class="text-emerald-700">—</b></div>
+          <div><span class="text-slate-500">Cần đóng cọc thêm:</span> <b id="rsAdditionalDeposit" class="text-amber-700">—</b></div>
+          <div class="sm:col-span-2"><span class="text-slate-500">Còn lại thanh toán tại quầy:</span> <b id="rsEstimatedRemaining" class="text-slate-900">—</b></div>
         </div>
+      </div>
+
+      <!-- Hộp đóng thêm tiền cọc + VietQR khi khung giờ mới dài/cao giá hơn khung cũ -->
+      <div id="rsExtraPayBox" class="hidden rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-3 text-xs">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold text-amber-950">Yêu cầu đóng bổ sung tiền cọc cho khung giờ mới</div>
+            <p id="rsExtraPayHint" class="mt-0.5 text-amber-900"></p>
+          </div>
+          <span id="rsExtraPayBadge" class="shrink-0 rounded-full bg-amber-200 px-2.5 py-0.5 font-extrabold text-amber-950 tabular-nums">0đ</span>
+        </div>
+        <label class="block text-sm">
+          <span class="text-xs font-semibold text-slate-700">Phương thức thanh toán cọc bổ sung</span>
+          <select id="rsPayMethod" class="in mt-1">
+            <option value="TRANSFER">Chuyển khoản ngân hàng (VietQR)</option>
+            <option value="EWALLET">Ví điện tử (MoMo / ZaloPay)</option>
+          </select>
+        </label>
+        <div id="rsVietQrBox"></div>
       </div>
 
       <!-- Lý do đổi lịch (tùy chọn) -->
@@ -541,7 +686,7 @@
   <div id="reviewModal" role="dialog" aria-modal="true" aria-labelledby="rvModalTitle"
        class="hidden fixed inset-0 z-50 grid place-items-center bg-slate-900/50 backdrop-blur-[1px] p-4"
        onclick="if (event.target === this) closeReviewModal()">
-    <div class="card w-full max-w-md space-y-4 !p-5 shadow-2xl">
+    <div class="card w-full max-w-md max-h-[calc(100dvh_-_2rem)] overflow-y-auto space-y-4 !p-5 shadow-2xl">
       <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div>
           <h3 id="rvModalTitle" class="text-lg font-bold text-slate-900">Đánh giá sân</h3>

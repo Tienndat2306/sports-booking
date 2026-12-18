@@ -77,7 +77,11 @@ public class ReviewService {
         List<ReviewDocument> all = reviews.findByCourtIdOrderByCreatedAtDesc(booking.getCourtId());
         double average = all.stream().mapToInt(ReviewDocument::getRating).average().orElse(rating);
         mongo.updateFirst(Query.query(Criteria.where("_id").is(booking.getCourtId())), new Update().set("ratingAvg", average).set("ratingCount", all.size()), CourtDocument.class);
-        List<ReviewDocument> facilityReviews = reviews.findByFacilityId(booking.getFacilityId());
+        List<ReviewDocument> facilityReviews = reviews.findByFacilityId(booking.getFacilityId()).stream()
+                .filter(r -> r != null
+                        && (r.getTargetType() == null || "COURT".equalsIgnoreCase(r.getTargetType()))
+                        && r.getRating() >= 1 && r.getRating() <= 5)
+                .toList();
         double facilityAverage = facilityReviews.stream().mapToInt(ReviewDocument::getRating).average().orElse(rating);
         mongo.updateFirst(Query.query(Criteria.where("_id").is(booking.getFacilityId())), new Update().set("ratingAvg", facilityAverage).set("ratingCount", facilityReviews.size()), FacilityDocument.class);
         return saved;

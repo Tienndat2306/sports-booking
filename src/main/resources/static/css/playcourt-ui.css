@@ -393,6 +393,12 @@ body[data-view="auth"],
   background-color: #ffe4e6;
   color: #881337;
 }
+.slot.busy {
+  background-color: #fff7ed;
+  border-color: #fdba74;
+  color: #c2410c;
+  font-weight: 600;
+}
 .slot.playing {
   background: linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%);
   border-color: #38bdf8;

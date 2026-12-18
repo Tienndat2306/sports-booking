@@ -604,6 +604,116 @@ class BookingServiceImplTest {
     }
 
     @Test
+    void rescheduleBooking_shiftOverlappingSlots_claimsNewTransfersOverlapAndReleasesOnlyDropped() {
+        BookingDocument oldBooking = createSampleConfirmedBooking("01JB-SHIFT", "01JU0001",
+                Instant.now().plus(Duration.ofHours(30)), List.of("06:00", "06:30"));
+        oldBooking.getPricing().setTotalVnd(240_000L);
+        oldBooking.getPricing().setDepositVnd(72_000L);
+        oldBooking.getPricing().setPaidVnd(72_000L);
+
+        setupCourtFacilityAndPrices("FAC01-FB-01");
+        FacilityDocument fac30 = new FacilityDocument();
+        fac30.setId("FAC01");
+        fac30.setHours(new FacilityDocument.Hours("06:00", "22:00", 30));
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(fac30));
+        when(bookingRepo.findById("01JB-SHIFT")).thenReturn(Optional.of(oldBooking));
+
+        SlotStateByCourtDay oldRow1 = new SlotStateByCourtDay();
+        oldRow1.setSlotStart(LocalTime.of(6, 0));
+        oldRow1.setStatus("BOOKED");
+        oldRow1.setBookingId("01JB-SHIFT");
+        SlotStateByCourtDay oldRow2 = new SlotStateByCourtDay();
+        oldRow2.setSlotStart(LocalTime.of(6, 30));
+        oldRow2.setStatus("BOOKED");
+        oldRow2.setBookingId("01JB-SHIFT");
+        when(slotStateDao.findOccupiedSlots("FAC01-FB-01", NEXT_FRIDAY)).thenReturn(List.of(oldRow1, oldRow2));
+
+        when(slotStateDao.tryClaimSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(7, 0)),
+                anyString(), eq("01JU0001"))).thenReturn(true);
+        when(slotStateDao.transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)),
+                eq("01JB-SHIFT"), anyString(), eq("01JU0001"))).thenReturn(true);
+        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+
+        RescheduleBookingRequest req = new RescheduleBookingRequest();
+        req.setNewCourtId("FAC01-FB-01");
+        req.setNewBookingDate(NEXT_FRIDAY);
+        req.setNewSlotStarts(List.of("06:30", "07:00"));
+        req.setAdditionalPaidVnd(33_000L); // in case sample price requires higher deposit
+
+        BookingResponse newRes = bookingService.rescheduleBooking("01JB-SHIFT", req, "01JU0001", "CUSTOMER");
+
+        assertEquals("CONFIRMED", newRes.getStatus());
+        assertEquals(List.of("06:30", "07:00"), newRes.getSlotStarts());
+        verify(slotStateDao).tryClaimSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(7, 0)), anyString(), eq("01JU0001"));
+        verify(slotStateDao, never()).tryClaimSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)), anyString(), anyString());
+        verify(slotStateDao).transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)), eq("01JB-SHIFT"), anyString(), eq("01JU0001"));
+        verify(slotStateDao).releaseBookedSlot("FAC01-FB-01", NEXT_FRIDAY, LocalTime.of(6, 0), "01JB-SHIFT");
+        verify(slotStateDao, never()).releaseBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)), anyString());
+    }
+
+    @Test
+    void rescheduleBooking_extendDuration_keepsAllOldSlotsAndClaimsAdditionalSlots() {
+        BookingDocument oldBooking = createSampleConfirmedBooking("01JB-EXT", "01JU0001",
+                Instant.now().plus(Duration.ofHours(30)), List.of("06:00", "06:30"));
+        oldBooking.getPricing().setTotalVnd(240_000L);
+        oldBooking.getPricing().setDepositVnd(72_000L);
+        oldBooking.getPricing().setPaidVnd(72_000L);
+
+        setupCourtFacilityAndPrices("FAC01-FB-01");
+        FacilityDocument fac30 = new FacilityDocument();
+        fac30.setId("FAC01");
+        fac30.setHours(new FacilityDocument.Hours("06:00", "22:00", 30));
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(fac30));
+        when(bookingRepo.findById("01JB-EXT")).thenReturn(Optional.of(oldBooking));
+        when(slotStateDao.findOccupiedSlots("FAC01-FB-01", NEXT_FRIDAY)).thenReturn(List.of());
+
+        when(slotStateDao.tryClaimSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(7, 0)),
+                anyString(), eq("01JU0001"))).thenReturn(true);
+        when(slotStateDao.tryClaimSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(7, 30)),
+                anyString(), eq("01JU0001"))).thenReturn(true);
+        when(slotStateDao.transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 0)),
+                eq("01JB-EXT"), anyString(), eq("01JU0001"))).thenReturn(true);
+        when(slotStateDao.transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)),
+                eq("01JB-EXT"), anyString(), eq("01JU0001"))).thenReturn(true);
+        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+
+        RescheduleBookingRequest req = new RescheduleBookingRequest();
+        req.setNewCourtId("FAC01-FB-01");
+        req.setNewBookingDate(NEXT_FRIDAY);
+        req.setNewSlotStarts(List.of("06:00", "06:30", "07:00", "07:30"));
+        req.setAdditionalPaidVnd(138_000L);
+
+        BookingResponse newRes = bookingService.rescheduleBooking("01JB-EXT", req, "01JU0001", "CUSTOMER");
+
+        assertEquals("CONFIRMED", newRes.getStatus());
+        assertEquals(List.of("06:00", "06:30", "07:00", "07:30"), newRes.getSlotStarts());
+        verify(slotStateDao, never()).releaseBookedSlot(anyString(), any(), any(), eq("01JB-EXT"));
+        verify(slotStateDao).transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 0)), eq("01JB-EXT"), anyString(), eq("01JU0001"));
+        verify(slotStateDao).transferBookedSlot(eq("FAC01-FB-01"), eq(NEXT_FRIDAY), eq(LocalTime.of(6, 30)), eq("01JB-EXT"), anyString(), eq("01JU0001"));
+    }
+
+    @Test
+    void rescheduleBooking_identicalSchedule_throwsInvalidRequest() {
+        BookingDocument oldBooking = createSampleConfirmedBooking("01JB-SAME", "01JU0001",
+                Instant.now().plus(Duration.ofHours(30)), List.of("06:00", "06:30"));
+        setupCourtFacilityAndPrices("FAC01-FB-01");
+        FacilityDocument fac30 = new FacilityDocument();
+        fac30.setId("FAC01");
+        fac30.setHours(new FacilityDocument.Hours("06:00", "22:00", 30));
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(fac30));
+        when(bookingRepo.findById("01JB-SAME")).thenReturn(Optional.of(oldBooking));
+
+        RescheduleBookingRequest req = new RescheduleBookingRequest();
+        req.setNewCourtId("FAC01-FB-01");
+        req.setNewBookingDate(NEXT_FRIDAY);
+        req.setNewSlotStarts(List.of("06:00", "06:30"));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> bookingService.rescheduleBooking("01JB-SAME", req, "01JU0001", "CUSTOMER"));
+        assertEquals(ErrorCode.INVALID_REQUEST, ex.getErrorCode());
+    }
+
+    @Test
     void joinWaitlist_addsUserToRedisZSetAndReturnsPosition() {
         CourtDocument court = new CourtDocument();
         court.setId("FAC01-FB-01");
@@ -1053,6 +1163,43 @@ class BookingServiceImplTest {
         assertEquals("PLAYING", res.getSlots().stream().filter(s -> "18:30".equals(s.getSlotStart())).findFirst().orElseThrow().getStatus());
         assertEquals("FREE", res.getSlots().stream().filter(s -> "10:00".equals(s.getSlotStart())).findFirst().orElseThrow().getStatus());
         assertEquals("BOOKED", res.getSlots().stream().filter(s -> "20:00".equals(s.getSlotStart())).findFirst().orElseThrow().getStatus());
+    }
+
+    @Test
+    void getCourtSchedule_today_doesNotOverlayPlayingForFutureCheckedInBooking() {
+        LocalDate today = LocalDate.now(IdGenerator.VN_ZONE);
+        String todayStr = today.toString();
+        setupCourtFacilityAndPrices("FAC01-BM-02");
+        FacilityDocument fac30 = new FacilityDocument();
+        fac30.setId("FAC01");
+        fac30.setHours(new FacilityDocument.Hours("06:00", "22:00", 30));
+        when(facilityRepo.findById("FAC01")).thenReturn(Optional.of(fac30));
+
+        SlotStateByCourtDay s1800 = new SlotStateByCourtDay();
+        s1800.setSlotStart(LocalTime.of(18, 0));
+        s1800.setStatus("BOOKED");
+        s1800.setBookingId("01JB-FUTURE-CI");
+
+        when(slotStateDao.findOccupiedSlots("FAC01-BM-02", today)).thenReturn(List.of(s1800));
+        when(redisTemplate.opsForHash()).thenReturn(hashOperations);
+        when(hashOperations.get(anyString(), eq("FAC01-BM-02"))).thenReturn(null);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.multiGet(anyList())).thenReturn(Collections.nCopies(32, null));
+
+        BookingDocument futureCheckedIn = createSampleConfirmedBooking(
+                "01JB-FUTURE-CI", "01JU0001", Instant.now().plusSeconds(3600), List.of("18:00"));
+        futureCheckedIn.setCourtId("FAC01-BM-02");
+        futureCheckedIn.setBookingDate(todayStr);
+        futureCheckedIn.setStatus("CHECKED_IN");
+        futureCheckedIn.setEndAt(Instant.now().plusSeconds(7200));
+
+        when(bookingRepo.findByCourtIdAndBookingDate("FAC01-BM-02", todayStr))
+                .thenReturn(List.of(futureCheckedIn));
+
+        CourtScheduleResponse res = bookingService.getCourtSchedule("FAC01-BM-02", today);
+
+        assertEquals("BOOKED", res.getSlots().stream()
+                .filter(s -> "18:00".equals(s.getSlotStart())).findFirst().orElseThrow().getStatus());
     }
 
     @Test

@@ -164,8 +164,8 @@ upsertMany('courts', [
     attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: false }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'VENDING_MACHINE', 'BIB_SHOE_RENTAL', 'FIRST_AID'] },
   { _id: 'FAC01-FB-02', facilityId: 'FAC01', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2', status: 'ACTIVE', maxPlayers: 10,
     attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: false }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'VENDING_MACHINE', 'WAITING_AREA'] },
-  { _id: 'FAC01-FB-03', facilityId: 'FAC01', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 3 (Có mái che)', status: 'ACTIVE', maxPlayers: 10,
-    attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: true }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'SHOWER_LOCKER', 'WIFI_FREE', 'CANTEEN'] },
+  { _id: 'FAC01-FB-03', facilityId: 'FAC01', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 3', status: 'ACTIVE', maxPlayers: 10,
+    attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: false }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'SHOWER_LOCKER', 'WIFI_FREE', 'CANTEEN'] },
   { _id: 'FAC01-BM-01', facilityId: 'FAC01', sportCode: 'BADMINTON', name: 'Sân cầu lông 1', status: 'ACTIVE', maxPlayers: 4,
     attributes: { indoor: true, floor: 'THAM_PVC', lighting: true, airConditioned: true }, amenities: ['WC', 'RACKET_RENTAL', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'VENDING_MACHINE', 'WIFI_FREE', 'SHOWER_LOCKER'] },
   { _id: 'FAC01-BM-02', facilityId: 'FAC01', sportCode: 'BADMINTON', name: 'Sân cầu lông 2', status: 'ACTIVE', maxPlayers: 4,
@@ -179,7 +179,7 @@ upsertMany('courts', [
   { _id: 'FAC02-FB-02', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2B', status: 'ACTIVE', maxPlayers: 10,
     attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: false }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'WAITING_AREA'] },
   { _id: 'FAC02-FB-03', facilityId: 'FAC02', sportCode: 'FOOTBALL5', name: 'Sân bóng đá 2C', status: 'ACTIVE', maxPlayers: 10,
-    attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: true }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'SHOWER_LOCKER', 'WIFI_FREE', 'FIRST_AID'] },
+    attributes: { surface: 'CO_NHAN_TAO', size: '5x5', lighting: true, covered: false }, amenities: ['WC', 'PARKING', 'LIGHTING_NIGHT', 'FREE_ICED_TEA', 'SHOWER_LOCKER', 'WIFI_FREE', 'FIRST_AID'] },
   // 2 sân ghép 7 người (mỗi sân ghép đồng thời 3 sân 5 con)
   { _id: 'FAC01-FB7-01', facilityId: 'FAC01', sportCode: 'FOOTBALL7', name: 'Sân 7 người Tân Phú (Ghép Sân 1–2–3)', status: 'ACTIVE', maxPlayers: 14,
     childCourtIds: ['FAC01-FB-01', 'FAC01-FB-02', 'FAC01-FB-03'],
@@ -1100,8 +1100,8 @@ upsertMany('courses', [
     facilityName: 'Tổ hợp Thể thao PlayCourt Tân Phú',
     courtId: 'FAC01-FB-02',
     sportCode: 'FOOTBALL',
-    title: 'Bóng đá Kỹ thuật – Lớp K02 Đang Diễn Ra (Nhận học viên giữa chừng)',
-    description: 'Lớp đã khai giảng thành công với đủ học viên tối thiểu (3/10 HV), hiện vẫn còn chỗ trống cho học viên đăng ký tham gia giữa chừng.',
+    title: 'Bóng đá Kỹ thuật – Lớp K02 Đang Diễn Ra',
+    description: 'Lớp đã khai giảng thành công với đủ học viên tối thiểu (3/10 HV), hiện vẫn còn chỗ trống cho học viên mới đăng ký.',
     coachName: 'HLV Trần Quang Hải',
     coachBio: 'Chứng chỉ HLV Futsal AFC Level 1 · 6 năm đào tạo CLB phong trào',
     instructors: [
@@ -1287,5 +1287,41 @@ upsertMany('course_enrollments', [
     updatedAt: new Date(Date.now() - 8 * 86400000)
   }
 ]);
+
+// Đồng bộ lại ratingAvg và ratingCount cho facilities và courts từ collection reviews hiện có
+if (typeof sb.getCollection('reviews').find === 'function') {
+  const courtReviews = sb.getCollection('reviews').find({
+    $or: [{ targetType: { $exists: false } }, { targetType: null }, { targetType: 'COURT' }]
+  }).toArray();
+  const facStats = {};
+  const courtStats = {};
+  courtReviews.forEach(r => {
+    if (typeof r.rating !== 'number' || r.rating < 1 || r.rating > 5) return;
+    if (r.facilityId) {
+      if (!facStats[r.facilityId]) facStats[r.facilityId] = { sum: 0, count: 0 };
+      facStats[r.facilityId].sum += r.rating;
+      facStats[r.facilityId].count += 1;
+    }
+    if (r.courtId) {
+      if (!courtStats[r.courtId]) courtStats[r.courtId] = { sum: 0, count: 0 };
+      courtStats[r.courtId].sum += r.rating;
+      courtStats[r.courtId].count += 1;
+    }
+  });
+  Object.keys(facStats).forEach(fid => {
+    const s = facStats[fid];
+    sb.getCollection('facilities').updateOne(
+      { _id: fid },
+      { $set: { ratingAvg: Math.round((s.sum / s.count) * 100) / 100, ratingCount: s.count } }
+    );
+  });
+  Object.keys(courtStats).forEach(cid => {
+    const s = courtStats[cid];
+    sb.getCollection('courts').updateOne(
+      { _id: cid },
+      { $set: { ratingAvg: Math.round((s.sum / s.count) * 100) / 100, ratingCount: s.count } }
+    );
+  });
+}
 
 print('=== Hoàn tất nạp dữ liệu mẫu MongoDB ===');

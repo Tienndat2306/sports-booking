@@ -1,5 +1,6 @@
 package com.huit.sportsbooking.model.neo4j;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
@@ -19,9 +20,11 @@ public class PlayerNode {
     private String name;
     private Instant createdAt;
 
+    @JsonIgnore
     @Relationship(type = "FRIEND", direction = Relationship.Direction.OUTGOING)
     private Set<PlayerNode> friends = new HashSet<>();
 
+    @JsonIgnore
     @Relationship(type = "FOLLOWS", direction = Relationship.Direction.OUTGOING)
     private Set<PlayerNode> following = new HashSet<>();
 

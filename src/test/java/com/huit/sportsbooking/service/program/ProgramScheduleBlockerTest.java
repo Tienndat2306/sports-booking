@@ -73,4 +73,32 @@ class ProgramScheduleBlockerTest {
         assertNotNull(conflict);
         assertTrue(conflict.contains("Cúp Sân 7 Mở rộng"));
     }
+
+    @Test
+    void blocksOnlyTournamentTimeRangeWhenScheduleTextSpecifiesHours() {
+        TournamentMongoRepository tourRepo = mock(TournamentMongoRepository.class);
+        CourseMongoRepository courseRepo = mock(CourseMongoRepository.class);
+        when(courseRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+
+        TournamentDocument tour = new TournamentDocument();
+        tour.setId("TOUR-02");
+        tour.setTitle("Giải Đấu Buổi Tối");
+        tour.setCourtIds(List.of("FAC01-FB-01"));
+        tour.setStartDate("2026-12-20");
+        tour.setEndDate("2026-12-22");
+        tour.setScheduleText("18:00 – 21:00");
+        tour.setStatus("OPEN");
+        when(tourRepo.findAllByOrderByStartDateAsc()).thenReturn(List.of(tour));
+
+        ProgramScheduleBlocker blocker = new ProgramScheduleBlocker(tourRepo, courseRepo);
+        List<String> slots = List.of("09:00", "17:30", "18:00", "18:30", "20:30", "21:00");
+        Map<String, String> blocked = blocker.findBlockedSlots(List.of("FAC01-FB-01"), LocalDate.of(2026, 12, 21), slots);
+
+        assertFalse(blocked.containsKey("09:00"));
+        assertFalse(blocked.containsKey("17:30"));
+        assertTrue(blocked.containsKey("18:00"));
+        assertTrue(blocked.containsKey("18:30"));
+        assertTrue(blocked.containsKey("20:30"));
+        assertFalse(blocked.containsKey("21:00"));
+    }
 }

@@ -111,6 +111,68 @@ public interface MatchNeo4jRepository extends Neo4jRepository<MatchNode, String>
     String cancelPendingRequest(String matchId, String playerId);
 
     @Query("""
+        MATCH (p:Player)-[lr:LEAVE_REQUESTED]->(m:Match {id:$matchId})
+        WHERE lr.status = 'PENDING'
+          AND EXISTS { MATCH (p)-[:JOINED]->(m) }
+        RETURN p.id AS playerId, p.name AS playerName, coalesce(lr.note, '') AS note,
+               toString(lr.createdAt) AS requestedAt
+        ORDER BY lr.createdAt ASC
+        """)
+    List<MatchJoinRequestProjection> findPendingLeaveRequests(String matchId);
+
+    @Query("MATCH (p:Player {id:$playerId})-[lr:LEAVE_REQUESTED]->(m:Match {id:$matchId}) RETURN lr.status LIMIT 1")
+    String findLeaveRequestStatus(String matchId, String playerId);
+
+    @Query("""
+        MATCH (m:Match {id:$matchId}), (p:Player {id:$playerId})
+        OPTIONAL MATCH (m)-[:HOSTED_BY]->(host:Player)
+        WITH m, p, host
+        WHERE (host IS NULL OR host.id <> $playerId)
+          AND m.status <> 'CLOSED'
+          AND EXISTS { MATCH (p)-[:JOINED]->(m) }
+          AND NOT EXISTS { MATCH (p)-[existing:LEAVE_REQUESTED]->(m) WHERE existing.status = 'PENDING' }
+        MERGE (p)-[lr:LEAVE_REQUESTED]->(m)
+        SET lr.status = 'PENDING', lr.note = $note, lr.createdAt = datetime(), lr.updatedAt = datetime()
+        RETURN m.id
+        """)
+    String requestToLeave(String matchId, String playerId, String note);
+
+    @Query("""
+        MATCH (p:Player {id:$playerId})-[lr:LEAVE_REQUESTED]->(m:Match {id:$matchId})
+        WHERE lr.status = 'PENDING'
+        DELETE lr
+        RETURN m.id
+        """)
+    String cancelPendingLeaveRequest(String matchId, String playerId);
+
+    @Query("""
+        MATCH (m:Match {id:$matchId})
+        OPTIONAL MATCH (m)-[:HOSTED_BY]->(host:Player)
+        WITH m, host
+        WHERE host IS NULL OR host.id <> $playerId
+        MATCH (p:Player {id:$playerId})-[lr:LEAVE_REQUESTED]->(m)
+        WHERE lr.status = 'PENDING'
+        MATCH (p)-[j:JOINED]->(m)
+        SET m.joinSequence = coalesce(m.joinSequence, 0) + 1
+        DELETE lr, j
+        WITH m, host
+        OPTIONAL MATCH (joined:Player)-[:JOINED]->(m)
+        WHERE host IS NULL OR joined.id <> host.id
+        WITH m, count(DISTINCT joined) AS totalGuests
+        FOREACH (_ IN CASE WHEN m.status = 'FULL' AND totalGuests < m.needed AND m.startAt > datetime() THEN [1] ELSE [] END | SET m.status = 'OPEN')
+        RETURN m.id
+        """)
+    String approveLeaveRequest(String matchId, String playerId);
+
+    @Query("""
+        MATCH (p:Player {id:$playerId})-[lr:LEAVE_REQUESTED]->(m:Match {id:$matchId})
+        WHERE lr.status = 'PENDING'
+        SET lr.status = 'REJECTED', lr.updatedAt = datetime()
+        RETURN m.id
+        """)
+    String rejectLeaveRequest(String matchId, String playerId);
+
+    @Query("""
         MATCH (m:Match {id:$matchId})
         OPTIONAL MATCH (m)-[:HOSTED_BY]->(host:Player)
         WITH m, host

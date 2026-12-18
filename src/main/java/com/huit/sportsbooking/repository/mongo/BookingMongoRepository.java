@@ -11,5 +11,6 @@ public interface BookingMongoRepository extends MongoRepository<BookingDocument,
     List<BookingDocument> findByUserIdOrderByCreatedAtDesc(String userId);
     List<BookingDocument> findByFacilityIdAndBookingDateAndStatus(String facilityId, String bookingDate, String status);
     List<BookingDocument> findByCourtIdAndBookingDate(String courtId, String bookingDate);
+    List<BookingDocument> findByStatusAndStartAtBefore(String status, Instant cutoff);
     List<BookingDocument> findByStatusAndEndAtBefore(String status, Instant cutoff);
 }

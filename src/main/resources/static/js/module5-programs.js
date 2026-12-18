@@ -18,6 +18,111 @@ let activeEnrollCourse = null;
 let adminProgramsSubTab = 'tournaments';
 let adminTournamentsCache = [];
 let adminCoursesCache = [];
+let adminTourStatusFilter = 'ALL';
+let adminCourseStatusFilter = 'ALL';
+
+function getProgCurrentMonthIso() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit'
+  }).formatToParts(new Date()).map(p => [p.type, p.value]));
+  return `${parts.year}-${parts.month}`;
+}
+
+function shiftProgMonthIso(monthIso, deltaMonths) {
+  const m = String(monthIso || '').match(/^(\d{4})-(\d{2})$/);
+  const base = m
+    ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + Number(deltaMonths || 0), 1))
+    : new Date();
+  return `${base.getUTCFullYear()}-${String(base.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatProgMonthHeading(monthIso) {
+  const m = String(monthIso || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return monthIso || '—';
+  const label = `Tháng ${m[2]}/${m[1]}`;
+  return monthIso === getProgCurrentMonthIso() ? `${label} (Tháng này)` : label;
+}
+
+function getProgMonthBounds(monthIso) {
+  const m = String(monthIso || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start: `${m[1]}-${m[2]}-01`,
+    end: `${m[1]}-${m[2]}-${String(lastDay).padStart(2, '0')}`
+  };
+}
+
+function programOverlapsMonth(startDate, endDate, monthIso) {
+  const bounds = getProgMonthBounds(monthIso);
+  if (!bounds) return true;
+  const s = String(startDate || endDate || '').slice(0, 10);
+  const e = String(endDate || startDate || '').slice(0, 10);
+  if (!s) return true;
+  return s <= bounds.end && e >= bounds.start;
+}
+
+const PROG_MONTH_CONTROL_IDS = {
+  tour: { input: '#tourMonth', btn: '#tourThisMonthBtn', render: () => applyTournamentViewFilters() },
+  course: { input: '#courseMonth', btn: '#courseThisMonthBtn', render: () => applyCourseViewFilters() },
+  adminTour: { input: '#adminTourMonth', btn: '#adminTourThisMonthBtn', render: () => renderAdminTournamentList() },
+  adminCourse: { input: '#adminCourseMonth', btn: '#adminCourseThisMonthBtn', render: () => renderAdminCourseList() }
+};
+
+function ensureProgramMonth(kind) {
+  const cfg = PROG_MONTH_CONTROL_IDS[kind];
+  if (!cfg) return getProgCurrentMonthIso();
+  const input = $(cfg.input);
+  const current = getProgCurrentMonthIso();
+  if (!input) return current;
+  if (!/^\d{4}-\d{2}$/.test(input.value || '')) {
+    input.value = current;
+  }
+  updateProgramMonthButtonState(kind, input.value);
+  return input.value;
+}
+
+function updateProgramMonthButtonState(kind, monthIso) {
+  const cfg = PROG_MONTH_CONTROL_IDS[kind];
+  const btn = cfg ? $(cfg.btn) : null;
+  if (!btn) return;
+  const active = monthIso === getProgCurrentMonthIso();
+  btn.classList.toggle('!border-emerald-600', active);
+  btn.classList.toggle('!bg-emerald-50', active);
+  btn.classList.toggle('!text-emerald-700', active);
+}
+
+function onProgramMonthChange(kind) {
+  ensureProgramMonth(kind);
+  PROG_MONTH_CONTROL_IDS[kind]?.render();
+}
+
+function shiftProgramMonth(kind, delta) {
+  const cfg = PROG_MONTH_CONTROL_IDS[kind];
+  if (!cfg) return;
+  const cur = ensureProgramMonth(kind);
+  const next = shiftProgMonthIso(cur, delta);
+  const input = $(cfg.input);
+  if (input) input.value = next;
+  updateProgramMonthButtonState(kind, next);
+  cfg.render();
+}
+
+function setProgramMonthCurrent(kind) {
+  const cfg = PROG_MONTH_CONTROL_IDS[kind];
+  if (!cfg) return;
+  const cur = getProgCurrentMonthIso();
+  const input = $(cfg.input);
+  if (input) input.value = cur;
+  updateProgramMonthButtonState(kind, cur);
+  cfg.render();
+}
+
+function normalizeProgSearch(v) {
+  return String(v || '').trim().toLowerCase();
+}
 
 const PROG_SPORT_LABELS = {
   FOOTBALL: 'Bóng đá',
@@ -117,6 +222,8 @@ function switchTournamentTab(tab) {
       : 'rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900';
   }
   if (filters) filters.classList.toggle('hidden', currentTournamentTab === 'mine');
+  const monthCtrl = $('#tourMonthControls');
+  if (monthCtrl) monthCtrl.classList.toggle('hidden', currentTournamentTab === 'mine');
   renderTournaments();
 }
 
@@ -126,11 +233,64 @@ function filterTournaments(sport, el) {
   renderTournaments();
 }
 
+function matchesTournamentKeyword(t, q) {
+  if (!q) return true;
+  const hay = [
+    t.id, t.title, t.description, t.facilityId, t.facilityName,
+    t.sportCode, PROG_SPORT_LABELS[t.sportCode] || '',
+    t.startDate, t.endDate,
+    ...(t.allRegistrations || []).map(r => `${r.teamName || ''} ${r.captainName || ''}`)
+  ].join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
+function applyTournamentViewFilters() {
+  const el = $('#tournamentFeed');
+  if (!el) return;
+  const monthIso = ensureProgramMonth('tour');
+  const q = normalizeProgSearch($('#tourSearch')?.value);
+  const summaryEl = $('#tourMonthSummary');
+
+  const totalCount = cachedTournaments.length;
+  const filtered = cachedTournaments.filter(t => {
+    if (!matchesTournamentKeyword(t, q)) return false;
+    // Khi có từ khóa tìm kiếm -> tìm xuyên tất cả các tháng (gồm cả tháng cũ).
+    // Khi không tìm kiếm ở tab "Tất cả giải đấu" -> chỉ hiển thị giải đấu trong tháng đang chọn.
+    if (!q && currentTournamentTab !== 'mine') {
+      return programOverlapsMonth(t.startDate, t.endDate, monthIso);
+    }
+    return true;
+  });
+
+  if (summaryEl) {
+    if (q) {
+      summaryEl.textContent = `Tìm kiếm "${$('#tourSearch').value.trim()}" (toàn bộ các tháng) · ${filtered.length} giải đấu`;
+    } else if (currentTournamentTab === 'mine') {
+      summaryEl.textContent = `Giải đấu của bạn · ${filtered.length} giải đấu`;
+    } else {
+      summaryEl.textContent = `${formatProgMonthHeading(monthIso)} · hiển thị ${filtered.length}/${totalCount} giải đấu`;
+    }
+  }
+
+  if (!filtered.length) {
+    const emptyMsg = currentTournamentTab === 'mine'
+      ? (q ? 'Không tìm thấy giải đấu nào phù hợp trong danh sách đã đăng ký.' : 'Bạn chưa đăng ký đội cho giải đấu nào.')
+      : (q
+        ? `Không tìm thấy giải đấu nào khớp "${escProg($('#tourSearch').value.trim())}".`
+        : `Không có giải đấu nào trong ${escProg(formatProgMonthHeading(monthIso))}. Bạn có thể chuyển tháng hoặc nhập từ khóa để tìm giải đấu tháng cũ.`);
+    el.innerHTML = `<div class="card lg:col-span-2 text-sm text-slate-500">${emptyMsg}</div>`;
+    return;
+  }
+  el.innerHTML = filtered.map(renderTournamentCard).join('');
+}
+
 function renderTournaments() {
   const el = $('#tournamentFeed');
   if (!el) return;
+  ensureProgramMonth('tour');
   if (currentTournamentTab === 'mine' && !localStorage.getItem('sb_token')) {
     el.innerHTML = '<div class="card lg:col-span-2 text-sm text-slate-600">Vui lòng <a href="/login" class="font-bold text-emerald-700 underline">đăng nhập</a> để xem các giải đấu đội bạn đã đăng ký.</div>';
+    if ($('#tourMonthSummary')) $('#tourMonthSummary').textContent = '';
     return;
   }
   el.innerHTML = '<div class="card lg:col-span-2 text-sm text-slate-500">Đang tải danh sách giải đấu…</div>';
@@ -143,15 +303,7 @@ function renderTournaments() {
     .then(body => {
       if (!body.success || !Array.isArray(body.data)) throw new Error(body.message || 'Không tải được danh sách giải đấu');
       cachedTournaments = body.data;
-      if (!body.data.length) {
-        el.innerHTML = `<div class="card lg:col-span-2 text-sm text-slate-500">${
-          currentTournamentTab === 'mine'
-            ? 'Bạn chưa đăng ký đội cho giải đấu nào.'
-            : 'Chưa có giải đấu nào cho môn này.'
-        }</div>`;
-        return;
-      }
-      el.innerHTML = body.data.map(renderTournamentCard).join('');
+      applyTournamentViewFilters();
     })
     .catch(err => {
       el.innerHTML = `<div class="card lg:col-span-2 text-sm text-rose-600">${escProg(err.message)}</div>`;
@@ -533,6 +685,8 @@ function switchCourseTab(tab) {
       ? 'rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm'
       : 'rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900';
   }
+  const monthCtrl = $('#courseMonthControls');
+  if (monthCtrl) monthCtrl.classList.toggle('hidden', currentCourseTab === 'mine');
   renderCourses();
 }
 
@@ -542,11 +696,64 @@ function filterCoursesSport(sport, el) {
   renderCourses();
 }
 
+function matchesCourseKeyword(c, q) {
+  if (!q) return true;
+  const hay = [
+    c.id, c.title, c.description, c.facilityId, c.facilityName, c.courtId,
+    c.sportCode, PROG_SPORT_LABELS[c.sportCode] || '',
+    c.level, PROG_LEVEL_LABELS[c.level] || '',
+    c.coachName, c.scheduleText, c.startDate, c.endDate,
+    ...(c.instructors || []).map(i => i.fullName || ''),
+    ...(c.enrollments || []).map(e => `${e.studentName || ''} ${e.studentPhone || ''}`)
+  ].join(' ').toLowerCase();
+  return hay.includes(q);
+}
+
+function applyCourseViewFilters() {
+  const el = $('#courseFeed');
+  if (!el) return;
+  const monthIso = ensureProgramMonth('course');
+  const q = normalizeProgSearch($('#courseSearch')?.value);
+  const summaryEl = $('#courseMonthSummary');
+
+  const totalCount = cachedCourses.length;
+  const filtered = cachedCourses.filter(c => {
+    if (!matchesCourseKeyword(c, q)) return false;
+    if (!q && currentCourseTab !== 'mine') {
+      return programOverlapsMonth(c.startDate, c.endDate, monthIso);
+    }
+    return true;
+  });
+
+  if (summaryEl) {
+    if (q) {
+      summaryEl.textContent = `Tìm kiếm "${$('#courseSearch').value.trim()}" (toàn bộ các tháng) · ${filtered.length} khóa học`;
+    } else if (currentCourseTab === 'mine') {
+      summaryEl.textContent = `Khóa học của bạn · ${filtered.length} khóa học`;
+    } else {
+      summaryEl.textContent = `${formatProgMonthHeading(monthIso)} · hiển thị ${filtered.length}/${totalCount} khóa học`;
+    }
+  }
+
+  if (!filtered.length) {
+    const emptyMsg = currentCourseTab === 'mine'
+      ? (q ? 'Không tìm thấy khóa học nào phù hợp trong danh sách đã đăng ký.' : 'Bạn chưa đăng ký khóa học nào.')
+      : (q
+        ? `Không tìm thấy khóa học nào khớp "${escProg($('#courseSearch').value.trim())}".`
+        : `Không có khóa học nào trong ${escProg(formatProgMonthHeading(monthIso))}. Bạn có thể chuyển tháng hoặc nhập từ khóa để tìm khóa học tháng cũ.`);
+    el.innerHTML = `<div class="card lg:col-span-2 text-sm text-slate-500">${emptyMsg}</div>`;
+    return;
+  }
+  el.innerHTML = filtered.map(renderCourseCard).join('');
+}
+
 function renderCourses() {
   const el = $('#courseFeed');
   if (!el) return;
+  ensureProgramMonth('course');
   if (currentCourseTab === 'mine' && !localStorage.getItem('sb_token')) {
     el.innerHTML = '<div class="card lg:col-span-2 text-sm text-slate-600">Vui lòng <a href="/login" class="font-bold text-emerald-700 underline">đăng nhập</a> để xem các khóa học bạn đã đăng ký.</div>';
+    if ($('#courseMonthSummary')) $('#courseMonthSummary').textContent = '';
     return;
   }
   el.innerHTML = '<div class="card lg:col-span-2 text-sm text-slate-500">Đang tải danh sách khóa học…</div>';
@@ -563,13 +770,7 @@ function renderCourses() {
     .then(body => {
       if (!body.success || !Array.isArray(body.data)) throw new Error(body.message || 'Không tải được danh sách khóa học');
       cachedCourses = body.data;
-      if (!body.data.length) {
-        el.innerHTML = `<div class="card lg:col-span-2 text-sm text-slate-500">${
-          currentCourseTab === 'mine' ? 'Bạn chưa đăng ký khóa học nào.' : 'Chưa có khóa học phù hợp bộ lọc hiện tại.'
-        }</div>`;
-        return;
-      }
-      el.innerHTML = body.data.map(renderCourseCard).join('');
+      applyCourseViewFilters();
     })
     .catch(err => {
       el.innerHTML = `<div class="card lg:col-span-2 text-sm text-rose-600">${escProg(err.message)}</div>`;
@@ -638,10 +839,8 @@ function renderCourseCard(c) {
     if (c.status === 'OPEN' || c.status === 'FULL') {
       actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-rose-600" onclick="cancelCourseEnrollmentApi('${escProg(c.id)}')">Hủy đăng ký</button>`);
     }
-  } else if (c.status === 'OPEN' && c.remainingSeats > 0) {
-    actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openCourseEnrollModal('${escProg(c.id)}')">Đăng ký học</button>`);
-  } else if (c.status === 'IN_PROGRESS' && c.remainingSeats > 0) {
-    actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openCourseEnrollModal('${escProg(c.id)}')">Đăng ký học giữa chừng</button>`);
+  } else if ((c.status === 'OPEN' || c.status === 'IN_PROGRESS') && c.remainingSeats > 0) {
+    actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openCourseEnrollModal('${escProg(c.id)}')">Đăng ký</button>`);
   }
 
   return `
@@ -665,7 +864,7 @@ function renderCourseCard(c) {
           <div class="space-y-1">${formatInstructorsHtml(c)}</div>
           <div class="pt-1 border-t border-slate-200/70 space-y-1">
             <div><span class="text-slate-500">Lịch học:</span> <b class="text-slate-900">${escProg(c.scheduleText)}</b> (${c.totalSessions} buổi)</div>
-            <div><span class="text-slate-500">Khai giảng:</span> <b class="text-slate-900">${escProg(formatDateVnProg(c.startDate))}</b>${c.courtId ? ` · Sân <b>${escProg(c.courtId)}</b>` : ''}</div>
+            <div><span class="text-slate-500">Thời gian:</span> Khai giảng <b class="text-slate-900">${escProg(formatDateVnProg(c.startDate))}</b>${c.endDate ? ` · Kết thúc <b class="text-slate-900">${escProg(formatDateVnProg(c.endDate))}</b>` : ''}${c.courtId ? ` · Sân <b>${escProg(c.courtId)}</b>` : ''}</div>
             <div><span class="text-slate-500">Địa điểm:</span> ${escProg(c.facilityName || c.facilityId)}${c.facilityAddress ? ` (${escProg(c.facilityAddress)})` : ''}</div>
           </div>
         </div>
@@ -684,7 +883,7 @@ function renderCourseCard(c) {
               c.status === 'COMPLETED' ? 'Đã bế giảng'
                 : c.status === 'CANCELED' ? 'Đã hủy (hoàn học phí)'
                 : c.status === 'CLOSED' ? 'Đã đóng tuyển sinh'
-                : c.status === 'IN_PROGRESS' ? (c.remainingSeats > 0 ? `Đang diễn ra · Còn ${c.remainingSeats} chỗ (vào học giữa chừng)` : 'Đang diễn ra · Đã đủ sĩ số')
+                : c.status === 'IN_PROGRESS' ? (c.remainingSeats > 0 ? `Đang diễn ra · Còn ${c.remainingSeats} chỗ trống` : 'Đang diễn ra · Đã đủ sĩ số')
                 : c.remainingSeats > 0 ? `Còn ${c.remainingSeats} chỗ trống` : 'Đã kín lớp'
             }</span>
           </div>
@@ -715,12 +914,13 @@ function openCourseEnrollModal(courseId) {
   if ($('#ceTitle')) $('#ceTitle').textContent = c.title;
   if ($('#ceMeta')) {
     const midNotice = c.status === 'IN_PROGRESS'
-      ? `<div class="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">Lớp đã khai giảng từ <b>${escProg(formatDateVnProg(c.startDate))}</b> và vẫn còn <b>${c.remainingSeats} chỗ</b> — bạn đang đăng ký vào học giữa chừng.</div>`
+      ? `<div class="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">Lớp đã khai giảng từ <b>${escProg(formatDateVnProg(c.startDate))}</b>${c.endDate ? ` (kết thúc <b>${escProg(formatDateVnProg(c.endDate))}</b>)` : ''} và vẫn còn <b>${c.remainingSeats} chỗ trống</b>.</div>`
       : '';
     $('#ceMeta').innerHTML = `
       <div><b>${escProg(PROG_SPORT_LABELS[c.sportCode] || c.sportCode)}</b> · Trình độ: <b>${escProg(PROG_LEVEL_LABELS[c.level] || c.level)}</b> · ${c.totalSessions} buổi</div>
       <div class="space-y-1 pt-1">${formatInstructorsHtml(c)}</div>
-      <div>Lịch học: <b>${escProg(c.scheduleText)}</b> (Khai giảng ${escProg(formatDateVnProg(c.startDate))})</div>
+      <div>Lịch học: <b>${escProg(c.scheduleText)}</b></div>
+      <div>Thời gian: Khai giảng <b>${escProg(formatDateVnProg(c.startDate))}</b>${c.endDate ? ` · Kết thúc <b>${escProg(formatDateVnProg(c.endDate))}</b>` : ''}</div>
       ${midNotice}`;
   }
   if ($('#ceFeeDisplay')) $('#ceFeeDisplay').textContent = formatVndProg(c.feeVnd);
@@ -871,26 +1071,531 @@ function switchAdminProgramsTab(tab) {
 async function renderAdminPrograms() {
   if (!$('#adminProgramsRoot')) return;
   if (adminProgramsSubTab === 'tournaments') {
+    initAdminTourSchedulePicker();
     await loadAdminTournaments();
   } else {
+    initAdminCourseSchedulePicker();
     await loadAdminCourses();
   }
 }
 
-async function loadAdminTournaments() {
-  const el = $('#adminTournamentList');
+const PROG_WEEKDAY_LABELS = {
+  MONDAY: 'Thứ 2',
+  TUESDAY: 'Thứ 3',
+  WEDNESDAY: 'Thứ 4',
+  THURSDAY: 'Thứ 5',
+  FRIDAY: 'Thứ 6',
+  SATURDAY: 'Thứ 7',
+  SUNDAY: 'Chủ nhật'
+};
+const PROG_WEEKDAY_ORDER = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+
+function matchesSportForProgram(courtSport, selectedSport) {
+  const cs = String(courtSport || '').toUpperCase();
+  const ss = String(selectedSport || '').toUpperCase();
+  if (!ss) return true;
+  if (ss === 'FOOTBALL') return cs === 'FOOTBALL5' || cs === 'FOOTBALL7' || cs === 'FOOTBALL';
+  return cs === ss;
+}
+
+function renderProgramConflictDetail(el, item) {
   if (!el) return;
-  el.innerHTML = '<div class="card text-sm text-slate-500">Đang tải danh sách giải đấu…</div>';
-  try {
-    const res = await fetch('/api/v1/tournaments', { headers: progHeaders(), cache: 'no-store' });
-    const body = await res.json();
-    if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được giải đấu');
-    adminTournamentsCache = body.data || [];
-    if (!adminTournamentsCache.length) {
-      el.innerHTML = '<div class="card text-sm text-slate-500">Chưa có giải đấu nào. Hãy tạo giải đấu mới ở biểu mẫu bên trên.</div>';
+  if (!item || !Array.isArray(item.conflicts) || !item.conflicts.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const lines = item.conflicts.map(c =>
+    `<li><b>${escProg(formatDateVnProg(c.day))}</b> · Sân <b>${escProg(c.courtId)}</b>: ${escProg(c.reason)}</li>`
+  ).join('');
+  el.innerHTML = `
+    <div class="font-bold text-amber-900">Chi tiết trùng lịch khung ${escProg(item.slotStart)}–${escProg(item.slotEnd)} (${item.conflictCount} xung đột):</div>
+    <ul class="mt-1 list-disc pl-4 space-y-0.5">${lines}</ul>`;
+  el.classList.remove('hidden');
+}
+
+/* --- 3A. Bộ chọn Sân & Khung giờ trực quan cho Giải đấu --- */
+const adminTourPickerState = {
+  initialized: false,
+  mode: 'SLOTS', // SLOTS | ALL_DAY
+  selectedCourts: new Set(),
+  availableCourts: [],
+  slots: [],
+  slotMinutes: 30,
+  matchedDays: 0,
+  selectedSlots: new Set(),
+  requestId: 0
+};
+
+function setAdminTourTimeMode(mode) {
+  adminTourPickerState.mode = mode === 'ALL_DAY' ? 'ALL_DAY' : 'SLOTS';
+  const sBtn = $('#atModeSlotsBtn');
+  const aBtn = $('#atModeAllDayBtn');
+  if (sBtn) {
+    sBtn.className = adminTourPickerState.mode === 'SLOTS'
+      ? 'rounded-lg px-2.5 py-1 font-semibold bg-emerald-600 text-white cursor-pointer'
+      : 'rounded-lg px-2.5 py-1 font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+  }
+  if (aBtn) {
+    aBtn.className = adminTourPickerState.mode === 'ALL_DAY'
+      ? 'rounded-lg px-2.5 py-1 font-semibold bg-emerald-600 text-white cursor-pointer'
+      : 'rounded-lg px-2.5 py-1 font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+  }
+  if (adminTourPickerState.mode === 'ALL_DAY') {
+    const freeAll = adminTourPickerState.slots.every(s => String(s.status).toUpperCase() === 'FREE');
+    if (freeAll && adminTourPickerState.slots.length) {
+      adminTourPickerState.selectedSlots = new Set(adminTourPickerState.slots.map(s => s.slotStart));
+    } else {
+      adminTourPickerState.selectedSlots.clear();
+    }
+  } else {
+    adminTourPickerState.selectedSlots.clear();
+  }
+  renderAdminTourSlotGrid();
+}
+
+function toggleAdminTourCourt(courtId) {
+  if (adminTourPickerState.selectedCourts.has(courtId)) {
+    adminTourPickerState.selectedCourts.delete(courtId);
+  } else {
+    adminTourPickerState.selectedCourts.add(courtId);
+  }
+  adminTourPickerState.selectedSlots.clear();
+  renderAdminTourCourtChips();
+  loadAdminTourAvailability();
+}
+
+function renderAdminTourCourtChips() {
+  const el = $('#atCourtPicker');
+  if (!el) return;
+  if (!adminTourPickerState.availableCourts.length) {
+    el.innerHTML = '<span class="text-rose-600">Cơ sở này chưa có sân hoạt động cho môn đã chọn.</span>';
+    return;
+  }
+  el.innerHTML = adminTourPickerState.availableCourts.map(c => {
+    const on = adminTourPickerState.selectedCourts.has(c.id);
+    return `<button type="button" class="chip ${on ? 'on' : ''}" onclick="toggleAdminTourCourt('${escProg(c.id)}')">${escProg(c.id)} · ${escProg(c.name)}</button>`;
+  }).join('');
+}
+
+function renderAdminTourScheduleSummary() {
+  const box = $('#atScheduleSummary');
+  const hidden = $('#atScheduleText');
+  if (!box) return;
+  const courts = [...adminTourPickerState.selectedCourts];
+  const chosen = [...adminTourPickerState.selectedSlots].sort();
+  const step = adminTourPickerState.slotMinutes || 30;
+
+  if (!courts.length) {
+    if (hidden) hidden.value = '';
+    box.className = 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900';
+    box.textContent = 'Vui lòng chọn ít nhất 1 sân thi đấu.';
+    return;
+  }
+
+  if (!$('#atStartDate')?.value) {
+    if (hidden) hidden.value = '';
+    box.className = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600';
+    box.textContent = `Đã chọn sân ${courts.join(', ')}. Vui lòng chọn ngày khai mạc để kiểm tra khung giờ trống.`;
+    return;
+  }
+
+  if (adminTourPickerState.mode === 'ALL_DAY') {
+    const conflicts = adminTourPickerState.slots.filter(s => Number(s.conflictCount || 0) > 0);
+    if (conflicts.length) {
+      if (hidden) hidden.value = '';
+      box.className = 'rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700';
+      box.innerHTML = `Không thể đặt <b>Cả ngày</b> vì có <b>${conflicts.length} khung giờ</b> bị trùng lịch trong ${adminTourPickerState.matchedDays} ngày tổ chức. Hãy chuyển sang <b>Theo khung giờ</b> hoặc đổi ngày/sân.`;
       return;
     }
-    el.innerHTML = adminTournamentsCache.map(t => {
+    const text = 'Cả ngày · 06:00 – 22:00';
+    if (hidden) hidden.value = text;
+    box.className = 'rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-900';
+    box.innerHTML = `<b>Đã chọn:</b> ${escProg(courts.join(', '))} · <b>${escProg(text)}</b> (trống hoàn toàn suốt ${adminTourPickerState.matchedDays} ngày).`;
+    return;
+  }
+
+  if (!chosen.length) {
+    if (hidden) hidden.value = '';
+    box.className = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600';
+    box.textContent = `Đã chọn sân ${courts.join(', ')} (${adminTourPickerState.matchedDays} ngày). Hãy bấm chọn khung giờ thi đấu còn trống bên trên.`;
+    return;
+  }
+
+  const from = chosen[0];
+  const to = window.SBSlotPicker ? SBSlotPicker.addMinutes(chosen[chosen.length - 1], step) : chosen[chosen.length - 1];
+  const text = `${from} – ${to}`;
+  if (hidden) hidden.value = text;
+  box.className = 'rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-900';
+  box.innerHTML = `<b>Lịch thi đấu:</b> Sân <b>${escProg(courts.join(', '))}</b> · <b>${escProg(text)}</b> (${chosen.length * step} phút/ngày · trống đủ ${adminTourPickerState.matchedDays} ngày).`;
+}
+
+function renderAdminTourSlotGrid() {
+  const gridEl = $('#atSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const step = adminTourPickerState.slotMinutes || 30;
+  const allStarts = adminTourPickerState.slots.map(s => s.slotStart);
+  const byStart = new Map(adminTourPickerState.slots.map(s => [s.slotStart, s]));
+
+  SBSlotPicker.renderGrid(gridEl, {
+    slots: adminTourPickerState.slots,
+    slotMinutes: step,
+    selectedSlots: adminTourPickerState.selectedSlots,
+    dayIso: null,
+    allowBookedWithWarning: false,
+    showPrice: false,
+    onConflictInspect: item => renderProgramConflictDetail($('#atConflictDetail'), item),
+    onSlotClick: item => {
+      if (adminTourPickerState.mode === 'ALL_DAY') {
+        setAdminTourTimeMode('SLOTS');
+      }
+      const res = SBSlotPicker.computeContiguousSelection({
+        allSlotStarts: allStarts,
+        step,
+        currentSelected: [...adminTourPickerState.selectedSlots],
+        clickedSlot: item.slotStart,
+        defaultSlots: step === 30 ? 4 : 2,
+        minSlots: 1,
+        isSelectable: s => {
+          const it = byStart.get(s);
+          return Boolean(it && String(it.status || 'FREE').toUpperCase() === 'FREE');
+        }
+      });
+      if (!res.ok) {
+        sbToast(res.message, { type: 'warning' });
+        return;
+      }
+      adminTourPickerState.selectedSlots = new Set(res.slots);
+      renderProgramConflictDetail($('#atConflictDetail'), null);
+      renderAdminTourSlotGrid();
+    }
+  });
+  renderAdminTourScheduleSummary();
+}
+
+async function loadAdminTourAvailability() {
+  const gridEl = $('#atSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const courtIds = [...adminTourPickerState.selectedCourts];
+  const startDate = $('#atStartDate')?.value;
+  const endDate = $('#atEndDate')?.value || startDate;
+  renderProgramConflictDetail($('#atConflictDetail'), null);
+
+  if (!courtIds.length || !startDate) {
+    adminTourPickerState.slots = [];
+    adminTourPickerState.matchedDays = 0;
+    gridEl.innerHTML = '<div class="col-span-full py-4 text-center text-xs text-slate-500">Chọn sân thi đấu và ngày khai mạc để kiểm tra khung giờ trống.</div>';
+    renderAdminTourScheduleSummary();
+    return;
+  }
+
+  const reqId = ++adminTourPickerState.requestId;
+  gridEl.innerHTML = '<div class="col-span-full py-4 text-center text-xs text-slate-500">Đang kiểm tra lịch trống trên các sân đã chọn…</div>';
+  try {
+    const data = await SBSlotPicker.fetchRangeAvailability({ courtIds, startDate, endDate, weekdays: [] });
+    if (reqId !== adminTourPickerState.requestId) return;
+    adminTourPickerState.slots = Array.isArray(data.slots) ? data.slots : [];
+    adminTourPickerState.slotMinutes = (data.slotMinutes === 30 || data.slotMinutes === 60) ? data.slotMinutes : 30;
+    adminTourPickerState.matchedDays = Number(data.matchedDays || 0);
+    if (adminTourPickerState.mode === 'ALL_DAY') {
+      const freeAll = adminTourPickerState.slots.every(s => String(s.status).toUpperCase() === 'FREE');
+      adminTourPickerState.selectedSlots = freeAll ? new Set(adminTourPickerState.slots.map(s => s.slotStart)) : new Set();
+    } else {
+      // Bỏ những slot đã chọn nhưng bị trùng trong khoảng ngày mới
+      [...adminTourPickerState.selectedSlots].forEach(s => {
+        const it = adminTourPickerState.slots.find(x => x.slotStart === s);
+        if (!it || String(it.status).toUpperCase() !== 'FREE') adminTourPickerState.selectedSlots.delete(s);
+      });
+    }
+    renderAdminTourSlotGrid();
+  } catch (err) {
+    if (reqId !== adminTourPickerState.requestId) return;
+    gridEl.innerHTML = `<div class="col-span-full py-4 text-center text-xs text-rose-600">${escProg(err.message || 'Không kiểm tra được lịch sân.')}</div>`;
+  }
+}
+
+async function onAdminTourScheduleContextChange(reloadCourts = false) {
+  if (!window.SBSlotPicker) return;
+  const startDate = $('#atStartDate')?.value || '';
+  const today = SBSlotPicker.getTodayIsoVn();
+  if ($('#atEndDate')) {
+    $('#atEndDate').min = startDate || today;
+    if (startDate && $('#atEndDate').value && $('#atEndDate').value < startDate) {
+      $('#atEndDate').value = startDate;
+    }
+  }
+  if ($('#atDeadline')) {
+    $('#atDeadline').min = today;
+    if (startDate) $('#atDeadline').max = startDate;
+    else $('#atDeadline').removeAttribute('max');
+  }
+  if (reloadCourts || !adminTourPickerState.availableCourts.length) {
+    const facId = $('#atFacility')?.value || 'FAC01';
+    const sport = $('#atSport')?.value || 'FOOTBALL7';
+    try {
+      const groups = await SBSlotPicker.loadAllFacilityCourts();
+      const facGroup = groups.find(g => g.facility.id === facId);
+      const matched = (facGroup?.courts || []).filter(c => matchesSportForProgram(c.sportCode, sport));
+      adminTourPickerState.availableCourts = matched;
+      adminTourPickerState.selectedCourts = new Set(matched.length ? [matched[0].id] : []);
+      adminTourPickerState.selectedSlots.clear();
+      renderAdminTourCourtChips();
+    } catch { /* ignore */ }
+  }
+  loadAdminTourAvailability();
+}
+
+async function initAdminTourSchedulePicker() {
+  if (!window.SBSlotPicker || !$('#atSlotGrid')) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  if ($('#atStartDate')) $('#atStartDate').min = today;
+  if ($('#atEndDate')) $('#atEndDate').min = $('#atStartDate')?.value || today;
+  if ($('#atDeadline')) $('#atDeadline').min = today;
+  const needCourts = !adminTourPickerState.initialized || !adminTourPickerState.availableCourts.length;
+  adminTourPickerState.initialized = true;
+  await onAdminTourScheduleContextChange(needCourts);
+}
+
+/* --- 3B. Bộ chọn Sân, Thứ & Khung giờ trực quan cho Khóa học --- */
+const adminCoursePickerState = {
+  initialized: false,
+  weekdays: new Set(['TUESDAY', 'THURSDAY', 'SATURDAY']),
+  slots: [],
+  slotMinutes: 30,
+  matchedDays: 0,
+  selectedSlots: new Set(),
+  requestId: 0
+};
+
+function computeSuggestedCourseEndDate(startIso, sessions, weekdaysSet) {
+  if (!startIso || !window.SBSlotPicker) return '';
+  const total = Math.max(1, Number(sessions) || 12);
+  const activeDays = weekdaysSet && weekdaysSet.size ? weekdaysSet : new Set(PROG_WEEKDAY_ORDER);
+  const dowNames = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+  let found = 0;
+  let cur = startIso;
+  for (let i = 0; i < 180; i++) {
+    const d = new Date(`${cur}T00:00:00Z`);
+    if (activeDays.has(dowNames[d.getUTCDay()])) {
+      found++;
+      if (found >= total) return cur;
+    }
+    cur = SBSlotPicker.addIsoDays(cur, 1);
+  }
+  return cur;
+}
+
+function toggleAdminCourseWeekday(dow, btnEl) {
+  if (adminCoursePickerState.weekdays.has(dow)) {
+    if (adminCoursePickerState.weekdays.size <= 1) {
+      sbToast('Khóa học cần chọn ít nhất 1 ngày học trong tuần.', { type: 'warning' });
+      return;
+    }
+    adminCoursePickerState.weekdays.delete(dow);
+    if (btnEl) btnEl.classList.remove('on');
+  } else {
+    adminCoursePickerState.weekdays.add(dow);
+    if (btnEl) btnEl.classList.add('on');
+  }
+  adminCoursePickerState.selectedSlots.clear();
+  onAdminCourseScheduleContextChange(false);
+}
+
+function renderAdminCourseScheduleSummary() {
+  const box = $('#acScheduleSummary');
+  const hidden = $('#acSchedule');
+  if (!box) return;
+  const courtId = $('#acCourtId')?.value || '';
+  const chosen = [...adminCoursePickerState.selectedSlots].sort();
+  const step = adminCoursePickerState.slotMinutes || 30;
+  const orderedDays = PROG_WEEKDAY_ORDER.filter(d => adminCoursePickerState.weekdays.has(d));
+  const daysLabel = orderedDays.map(d => PROG_WEEKDAY_LABELS[d]).join(' – ');
+
+  if (!courtId) {
+    if (hidden) hidden.value = '';
+    box.className = 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900';
+    box.textContent = 'Vui lòng chọn sân học cho khóa học này.';
+    return;
+  }
+
+  if (!chosen.length) {
+    if (hidden) hidden.value = '';
+    box.className = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600';
+    box.innerHTML = `Ngày học: <b>${escProg(daysLabel)}</b> (${adminCoursePickerState.matchedDays} buổi trong khoảng ngày) · Chưa chọn khung giờ học.`;
+    return;
+  }
+
+  const from = chosen[0];
+  const to = window.SBSlotPicker ? SBSlotPicker.addMinutes(chosen[chosen.length - 1], step) : chosen[chosen.length - 1];
+  const scheduleText = `${daysLabel} · ${from} – ${to}`;
+  if (hidden) hidden.value = scheduleText;
+  box.className = 'rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-900';
+  box.innerHTML = `<b>Lịch học chuẩn:</b> ${escProg(scheduleText)} · Sân <b>${escProg(courtId)}</b> (trống hoàn toàn cả ${adminCoursePickerState.matchedDays} buổi).`;
+}
+
+function renderAdminCourseSlotGrid() {
+  const gridEl = $('#acSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const step = adminCoursePickerState.slotMinutes || 30;
+  const allStarts = adminCoursePickerState.slots.map(s => s.slotStart);
+  const byStart = new Map(adminCoursePickerState.slots.map(s => [s.slotStart, s]));
+
+  SBSlotPicker.renderGrid(gridEl, {
+    slots: adminCoursePickerState.slots,
+    slotMinutes: step,
+    selectedSlots: adminCoursePickerState.selectedSlots,
+    dayIso: null,
+    allowBookedWithWarning: false,
+    showPrice: false,
+    onConflictInspect: item => renderProgramConflictDetail($('#acConflictDetail'), item),
+    onSlotClick: item => {
+      const res = SBSlotPicker.computeContiguousSelection({
+        allSlotStarts: allStarts,
+        step,
+        currentSelected: [...adminCoursePickerState.selectedSlots],
+        clickedSlot: item.slotStart,
+        defaultSlots: step === 30 ? 3 : 2, // mặc định 90 phút / buổi học
+        minSlots: step === 30 ? 2 : 1,
+        isSelectable: s => {
+          const it = byStart.get(s);
+          return Boolean(it && String(it.status || 'FREE').toUpperCase() === 'FREE');
+        }
+      });
+      if (!res.ok) {
+        sbToast(res.message, { type: 'warning' });
+        return;
+      }
+      adminCoursePickerState.selectedSlots = new Set(res.slots);
+      renderProgramConflictDetail($('#acConflictDetail'), null);
+      renderAdminCourseSlotGrid();
+    }
+  });
+  renderAdminCourseScheduleSummary();
+}
+
+async function loadAdminCourseAvailability() {
+  const gridEl = $('#acSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const courtId = $('#acCourtId')?.value || '';
+  const startDate = $('#acStartDate')?.value || '';
+  const endDate = $('#acEndDate')?.value || computeSuggestedCourseEndDate(startDate, $('#acSessions')?.value, adminCoursePickerState.weekdays);
+  renderProgramConflictDetail($('#acConflictDetail'), null);
+
+  if (!courtId || !startDate) {
+    adminCoursePickerState.slots = [];
+    adminCoursePickerState.matchedDays = 0;
+    gridEl.innerHTML = '<div class="col-span-full py-4 text-center text-xs text-slate-500">Chọn sân học và ngày khai giảng để kiểm tra lịch trống.</div>';
+    renderAdminCourseScheduleSummary();
+    return;
+  }
+
+  const reqId = ++adminCoursePickerState.requestId;
+  gridEl.innerHTML = '<div class="col-span-full py-4 text-center text-xs text-slate-500">Đang kiểm tra lịch trống của tất cả các buổi học…</div>';
+  try {
+    const data = await SBSlotPicker.fetchRangeAvailability({
+      courtIds: [courtId],
+      startDate,
+      endDate: endDate || startDate,
+      weekdays: [...adminCoursePickerState.weekdays]
+    });
+    if (reqId !== adminCoursePickerState.requestId) return;
+    adminCoursePickerState.slots = Array.isArray(data.slots) ? data.slots : [];
+    adminCoursePickerState.slotMinutes = (data.slotMinutes === 30 || data.slotMinutes === 60) ? data.slotMinutes : 30;
+    adminCoursePickerState.matchedDays = Number(data.matchedDays || 0);
+    [...adminCoursePickerState.selectedSlots].forEach(s => {
+      const it = adminCoursePickerState.slots.find(x => x.slotStart === s);
+      if (!it || String(it.status).toUpperCase() !== 'FREE') adminCoursePickerState.selectedSlots.delete(s);
+    });
+    renderAdminCourseSlotGrid();
+  } catch (err) {
+    if (reqId !== adminCoursePickerState.requestId) return;
+    gridEl.innerHTML = `<div class="col-span-full py-4 text-center text-xs text-rose-600">${escProg(err.message || 'Không kiểm tra được lịch sân.')}</div>`;
+  }
+}
+
+async function onAdminCourseScheduleContextChange(reloadCourts = false) {
+  if (!window.SBSlotPicker) return;
+  const courtSel = $('#acCourtId');
+  if (courtSel && (reloadCourts || !courtSel.value)) {
+    const facId = $('#acFacility')?.value || 'FAC01';
+    const sport = $('#acSport')?.value || 'FOOTBALL';
+    try {
+      const groups = await SBSlotPicker.loadAllFacilityCourts();
+      const facGroup = groups.find(g => g.facility.id === facId);
+      const matched = (facGroup?.courts || []).filter(c => matchesSportForProgram(c.sportCode, sport));
+      const prev = courtSel.value;
+      if (matched.length) {
+        courtSel.innerHTML = matched.map(c =>
+          `<option value="${escProg(c.id)}">${escProg(c.id)} · ${escProg(c.name)}</option>`
+        ).join('');
+        if (prev && matched.some(c => c.id === prev)) courtSel.value = prev;
+      } else {
+        courtSel.innerHTML = '<option value="">Cơ sở này chưa có sân cho môn đã chọn</option>';
+      }
+      adminCoursePickerState.selectedSlots.clear();
+    } catch { /* ignore */ }
+  }
+  const startDate = $('#acStartDate')?.value;
+  if (startDate && $('#acEndDate') && (!$('#acEndDate').value || $('#acEndDate').value < startDate)) {
+    $('#acEndDate').value = computeSuggestedCourseEndDate(startDate, $('#acSessions')?.value, adminCoursePickerState.weekdays);
+  }
+  loadAdminCourseAvailability();
+}
+
+async function initAdminCourseSchedulePicker() {
+  if (!window.SBSlotPicker || !$('#acSlotGrid')) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  if ($('#acStartDate')) $('#acStartDate').min = today;
+  if ($('#acEndDate')) $('#acEndDate').min = $('#acStartDate')?.value || today;
+  const needCourts = !adminCoursePickerState.initialized || !$('#acCourtId')?.value;
+  adminCoursePickerState.initialized = true;
+  await onAdminCourseScheduleContextChange(needCourts);
+}
+
+function filterAdminTourStatus(status, chipEl) {
+  adminTourStatusFilter = status || 'ALL';
+  if (chipEl) {
+    document.querySelectorAll('#adminTourStatusFilters .chip').forEach(c => c.classList.remove('on'));
+    chipEl.classList.add('on');
+  }
+  renderAdminTournamentList();
+}
+
+function renderAdminTournamentList() {
+  const el = $('#adminTournamentList');
+  if (!el) return;
+  const monthIso = ensureProgramMonth('adminTour');
+  const q = normalizeProgSearch($('#adminTourSearch')?.value);
+  const summaryEl = $('#adminTourMonthSummary');
+
+  const totalCount = adminTournamentsCache.length;
+  const filtered = adminTournamentsCache.filter(t => {
+    if (adminTourStatusFilter !== 'ALL' && t.status !== adminTourStatusFilter) return false;
+    if (!matchesTournamentKeyword(t, q)) return false;
+    if (!q) {
+      return programOverlapsMonth(t.startDate, t.endDate, monthIso);
+    }
+    return true;
+  });
+
+  if (summaryEl) {
+    summaryEl.textContent = q
+      ? `Tìm kiếm "${$('#adminTourSearch').value.trim()}" (toàn bộ các tháng) · ${filtered.length} giải đấu`
+      : `${formatProgMonthHeading(monthIso)} · hiển thị ${filtered.length}/${totalCount} giải đấu`;
+  }
+
+  if (!filtered.length) {
+    el.innerHTML = `<div class="card text-sm text-slate-500">${
+      !totalCount
+        ? 'Chưa có giải đấu nào. Hãy tạo giải đấu mới ở biểu mẫu bên trên.'
+        : q
+          ? `Không tìm thấy giải đấu nào khớp "${escProg($('#adminTourSearch').value.trim())}".`
+          : `Không có giải đấu nào trong ${escProg(formatProgMonthHeading(monthIso))}. Chuyển tháng hoặc nhập từ khóa để tìm giải đấu tháng cũ.`
+    }</div>`;
+    return;
+  }
+
+  el.innerHTML = filtered.map(t => {
       const regs = t.allRegistrations || [];
       const regRows = regs.length
         ? regs.map(r => `
@@ -921,7 +1626,7 @@ async function loadAdminTournaments() {
                 ${progStatusTag(t.status)}
               </div>
               <h4 class="mt-1 font-extrabold text-slate-900">${escProg(t.title)}</h4>
-              <p class="text-xs text-slate-500">${escProg(t.facilityName || t.facilityId)} · ${escProg(formatDateVnProg(t.startDate))} – ${escProg(formatDateVnProg(t.endDate))} · Tối thiểu ${t.minTeams || 2} đội (${t.minPlayersPerTeam} người/đội) · Lệ phí ${escProg(formatVndProg(t.entryFeeVnd))}</p>
+              <p class="text-xs text-slate-500">${escProg(t.facilityName || t.facilityId)} · ${escProg(formatDateVnProg(t.startDate))} – ${escProg(formatDateVnProg(t.endDate))}${t.scheduleText ? ` · Giờ đấu: ${escProg(t.scheduleText)}` : ''}${(t.courtIds && t.courtIds.length) ? ` · Sân: ${escProg(t.courtIds.join(', '))}` : ''} · Tối thiểu ${t.minTeams || 2} đội (${t.minPlayersPerTeam} người/đội) · Lệ phí ${escProg(formatVndProg(t.entryFeeVnd))}</p>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${t.status === 'OPEN' ? `<button type="button" class="btn2 !py-1 !px-2.5 text-xs" onclick="adminUpdateTourStatus('${escProg(t.id)}', 'IN_PROGRESS')">Bắt đầu giải</button>` : ''}
@@ -944,6 +1649,19 @@ async function loadAdminTournaments() {
           </div>
         </div>`;
     }).join('');
+}
+
+async function loadAdminTournaments() {
+  const el = $('#adminTournamentList');
+  if (!el) return;
+  ensureProgramMonth('adminTour');
+  el.innerHTML = '<div class="card text-sm text-slate-500">Đang tải danh sách giải đấu…</div>';
+  try {
+    const res = await fetch('/api/v1/tournaments', { headers: progHeaders(), cache: 'no-store' });
+    const body = await res.json();
+    if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được giải đấu');
+    adminTournamentsCache = body.data || [];
+    renderAdminTournamentList();
   } catch (err) {
     el.innerHTML = `<div class="card text-sm text-rose-600">${escProg(err.message)}</div>`;
   }
@@ -951,6 +1669,16 @@ async function loadAdminTournaments() {
 
 async function submitAdminCreateTournament(ev) {
   ev.preventDefault();
+  const selectedCourtIds = [...adminTourPickerState.selectedCourts];
+  const scheduleText = $('#atScheduleText')?.value?.trim() || '';
+  if (!selectedCourtIds.length) {
+    sbToast('Vui lòng chọn ít nhất 1 sân thi đấu cho giải.', { type: 'warning' });
+    return;
+  }
+  if (!scheduleText) {
+    sbToast('Vui lòng chọn khung giờ thi đấu còn trống trên lưới lịch sân.', { type: 'warning' });
+    return;
+  }
   const prize1 = Number($('#atPrize1')?.value) || 0;
   const prize2 = Number($('#atPrize2')?.value) || 0;
   const prize3 = Number($('#atPrize3')?.value) || 0;
@@ -962,7 +1690,8 @@ async function submitAdminCreateTournament(ev) {
     startDate: $('#atStartDate')?.value || '',
     endDate: $('#atEndDate')?.value || $('#atStartDate')?.value || '',
     registrationDeadline: $('#atDeadline')?.value || $('#atStartDate')?.value || '',
-    courtIds: [],
+    courtIds: selectedCourtIds,
+    scheduleText,
     minTeams: Number($('#atMinTeams')?.value) || 2,
     maxTeams: Number($('#atMaxTeams')?.value) || 8,
     minPlayersPerTeam: Number($('#atMinPlayers')?.value) || 7,
@@ -983,10 +1712,14 @@ async function submitAdminCreateTournament(ev) {
     const body = await res.json();
     if (!res.ok || !body.success) throw new Error(body.message || 'Không thể tạo giải đấu');
     ev.target.reset();
+    adminTourPickerState.selectedSlots.clear();
+    adminTourPickerState.initialized = false;
     sbToast('Đã tạo giải đấu mới và mở cổng đăng ký thành công.', { type: 'success', title: 'Tạo giải đấu thành công' });
+    initAdminTourSchedulePicker();
     loadAdminTournaments();
   } catch (err) {
     sbToast(err.message || 'Không thể tạo giải đấu.', { type: 'error' });
+    loadAdminTourAvailability();
   }
 }
 
@@ -1091,20 +1824,50 @@ async function adminPublishResultsPrompt(tourId) {
   }
 }
 
-async function loadAdminCourses() {
+function filterAdminCourseStatus(status, chipEl) {
+  adminCourseStatusFilter = status || 'ALL';
+  if (chipEl) {
+    document.querySelectorAll('#adminCourseStatusFilters .chip').forEach(c => c.classList.remove('on'));
+    chipEl.classList.add('on');
+  }
+  renderAdminCourseList();
+}
+
+function renderAdminCourseList() {
   const el = $('#adminCourseList');
   if (!el) return;
-  el.innerHTML = '<div class="card text-sm text-slate-500">Đang tải danh sách khóa học…</div>';
-  try {
-    const res = await fetch('/api/v1/courses', { headers: progHeaders(), cache: 'no-store' });
-    const body = await res.json();
-    if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được khóa học');
-    adminCoursesCache = body.data || [];
-    if (!adminCoursesCache.length) {
-      el.innerHTML = '<div class="card text-sm text-slate-500">Chưa có khóa học nào. Hãy tạo khóa học mới ở biểu mẫu bên trên.</div>';
-      return;
+  const monthIso = ensureProgramMonth('adminCourse');
+  const q = normalizeProgSearch($('#adminCourseSearch')?.value);
+  const summaryEl = $('#adminCourseMonthSummary');
+
+  const totalCount = adminCoursesCache.length;
+  const filtered = adminCoursesCache.filter(c => {
+    if (adminCourseStatusFilter !== 'ALL' && c.status !== adminCourseStatusFilter) return false;
+    if (!matchesCourseKeyword(c, q)) return false;
+    if (!q) {
+      return programOverlapsMonth(c.startDate, c.endDate, monthIso);
     }
-    el.innerHTML = adminCoursesCache.map(c => {
+    return true;
+  });
+
+  if (summaryEl) {
+    summaryEl.textContent = q
+      ? `Tìm kiếm "${$('#adminCourseSearch').value.trim()}" (toàn bộ các tháng) · ${filtered.length} khóa học`
+      : `${formatProgMonthHeading(monthIso)} · hiển thị ${filtered.length}/${totalCount} khóa học`;
+  }
+
+  if (!filtered.length) {
+    el.innerHTML = `<div class="card text-sm text-slate-500">${
+      !totalCount
+        ? 'Chưa có khóa học nào. Hãy tạo khóa học mới ở biểu mẫu bên trên.'
+        : q
+          ? `Không tìm thấy khóa học nào khớp "${escProg($('#adminCourseSearch').value.trim())}".`
+          : `Không có khóa học nào trong ${escProg(formatProgMonthHeading(monthIso))}. Chuyển tháng hoặc nhập từ khóa để tìm khóa học tháng cũ.`
+    }</div>`;
+    return;
+  }
+
+  el.innerHTML = filtered.map(c => {
       const students = (c.enrollments || []).filter(e => e.status === 'ENROLLED' || e.status === 'COMPLETED');
       const studentRows = students.length
         ? `<div class="grid gap-2 sm:grid-cols-2">${students.map(s => `
@@ -1125,7 +1888,7 @@ async function loadAdminCourses() {
               </div>
               <h4 class="mt-1 font-extrabold text-slate-900">${escProg(c.title)}</h4>
               <div class="mt-1 space-y-0.5 text-xs">${formatInstructorsHtml(c)}</div>
-              <p class="mt-1 text-xs text-slate-500">${escProg(c.scheduleText)} (${c.totalSessions} buổi) · Sĩ số tối thiểu ${c.minStudents || 1}/${c.maxStudents} HV · Học phí ${escProg(formatVndProg(c.feeVnd))}</p>
+              <p class="mt-1 text-xs text-slate-500">${escProg(c.scheduleText)} (${c.totalSessions} buổi) · Khai giảng ${escProg(formatDateVnProg(c.startDate))}${c.endDate ? ` – Kết thúc ${escProg(formatDateVnProg(c.endDate))}` : ''} · Sĩ số tối thiểu ${c.minStudents || 1}/${c.maxStudents} HV · Học phí ${escProg(formatVndProg(c.feeVnd))}</p>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${c.status === 'OPEN' || c.status === 'FULL' ? `<button type="button" class="btn2 !py-1 !px-2.5 text-xs" onclick="adminUpdateCourseStatus('${escProg(c.id)}', 'IN_PROGRESS')">Khai giảng</button>` : ''}
@@ -1144,6 +1907,19 @@ async function loadAdminCourses() {
           </div>
         </div>`;
     }).join('');
+}
+
+async function loadAdminCourses() {
+  const el = $('#adminCourseList');
+  if (!el) return;
+  ensureProgramMonth('adminCourse');
+  el.innerHTML = '<div class="card text-sm text-slate-500">Đang tải danh sách khóa học…</div>';
+  try {
+    const res = await fetch('/api/v1/courses', { headers: progHeaders(), cache: 'no-store' });
+    const body = await res.json();
+    if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được khóa học');
+    adminCoursesCache = body.data || [];
+    renderAdminCourseList();
   } catch (err) {
     el.innerHTML = `<div class="card text-sm text-rose-600">${escProg(err.message)}</div>`;
   }
@@ -1151,6 +1927,16 @@ async function loadAdminCourses() {
 
 async function submitAdminCreateCourse(ev) {
   ev.preventDefault();
+  const courtId = $('#acCourtId')?.value?.trim() || '';
+  const scheduleText = $('#acSchedule')?.value?.trim() || '';
+  if (!courtId) {
+    sbToast('Vui lòng chọn sân học cho khóa học.', { type: 'warning' });
+    return;
+  }
+  if (!scheduleText) {
+    sbToast('Vui lòng chọn ngày học trong tuần và khung giờ trống trên lưới lịch sân.', { type: 'warning' });
+    return;
+  }
   const primaryName = $('#acCoach')?.value?.trim() || '';
   const primaryBio = $('#acCoachBio')?.value?.trim() || '';
   const primaryPhone = $('#acCoachPhone')?.value?.trim() || '';
@@ -1165,7 +1951,7 @@ async function submitAdminCreateCourse(ev) {
 
   const payload = {
     facilityId: $('#acFacility')?.value || 'FAC01',
-    courtId: $('#acCourtId')?.value?.trim() || '',
+    courtId,
     sportCode: $('#acSport')?.value || 'FOOTBALL',
     title: $('#acTitle')?.value?.trim() || '',
     description: $('#acDesc')?.value?.trim() || '',
@@ -1173,7 +1959,7 @@ async function submitAdminCreateCourse(ev) {
     coachBio: primaryBio,
     instructors,
     level: $('#acLevel')?.value || 'BEGINNER',
-    scheduleText: $('#acSchedule')?.value?.trim() || '',
+    scheduleText,
     totalSessions: Number($('#acSessions')?.value) || 12,
     startDate: $('#acStartDate')?.value || '',
     endDate: $('#acEndDate')?.value || '',
@@ -1190,10 +1976,14 @@ async function submitAdminCreateCourse(ev) {
     const body = await res.json();
     if (!res.ok || !body.success) throw new Error(body.message || 'Không thể tạo khóa học');
     ev.target.reset();
+    adminCoursePickerState.selectedSlots.clear();
+    adminCoursePickerState.initialized = false;
     sbToast('Đã mở khóa học mới thành công.', { type: 'success', title: 'Tạo khóa học thành công' });
+    initAdminCourseSchedulePicker();
     loadAdminCourses();
   } catch (err) {
     sbToast(err.message || 'Không thể tạo khóa học.', { type: 'error' });
+    loadAdminCourseAvailability();
   }
 }
 

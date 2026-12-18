@@ -7,14 +7,17 @@ import com.huit.sportsbooking.dto.facility.FacilityDetailResponse;
 import com.huit.sportsbooking.dto.facility.FacilityResponse;
 import com.huit.sportsbooking.model.mongo.CourtDocument;
 import com.huit.sportsbooking.model.mongo.FacilityDocument;
+import com.huit.sportsbooking.model.mongo.ReviewDocument;
 import com.huit.sportsbooking.repository.mongo.CourtMongoRepository;
 import com.huit.sportsbooking.repository.mongo.FacilityMongoRepository;
+import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
+import com.huit.sportsbooking.repository.mongo.ReviewMongoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.NearQuery;
 import org.springframework.data.mongodb.core.geo.GeoJsonPoint;
 import org.springframework.data.geo.Metrics;
-import com.huit.sportsbooking.repository.mongo.PriceRuleMongoRepository;
 
 import java.util.List;
 import java.util.Map;
@@ -30,12 +33,19 @@ public class FacilityService {
     private final CourtMongoRepository courtRepo;
     private final MongoTemplate mongoTemplate;
     private final PriceRuleMongoRepository priceRules;
+    private final ReviewMongoRepository reviewRepo;
 
     public FacilityService(FacilityMongoRepository facilityRepo, CourtMongoRepository courtRepo, MongoTemplate mongoTemplate, PriceRuleMongoRepository priceRules) {
+        this(facilityRepo, courtRepo, mongoTemplate, priceRules, null);
+    }
+
+    @Autowired
+    public FacilityService(FacilityMongoRepository facilityRepo, CourtMongoRepository courtRepo, MongoTemplate mongoTemplate, PriceRuleMongoRepository priceRules, ReviewMongoRepository reviewRepo) {
         this.facilityRepo = facilityRepo;
         this.courtRepo = courtRepo;
         this.mongoTemplate = mongoTemplate;
-        this.priceRules=priceRules;
+        this.priceRules = priceRules;
+        this.reviewRepo = reviewRepo;
     }
 
     public List<FacilityResponse> search(String sport, String district, Double lat, Double lng, Double radiusKm, Long maxPrice) {
@@ -110,6 +120,22 @@ public class FacilityService {
             openHours = String.format("%s - %s", doc.getHours().getOpen(), doc.getHours().getClose());
         }
 
+        double ratingAvg = doc.getRatingAvg();
+        int ratingCount = doc.getRatingCount();
+        if (reviewRepo != null && doc.getId() != null) {
+            List<ReviewDocument> facilityReviews = reviewRepo.findByFacilityId(doc.getId());
+            if (facilityReviews != null) {
+                List<ReviewDocument> courtReviews = facilityReviews.stream()
+                        .filter(r -> r != null
+                                && (r.getTargetType() == null || "COURT".equalsIgnoreCase(r.getTargetType()))
+                                && r.getRating() >= 1 && r.getRating() <= 5)
+                        .toList();
+                ratingCount = courtReviews.size();
+                double avg = courtReviews.stream().mapToInt(ReviewDocument::getRating).average().orElse(0.0);
+                ratingAvg = Math.round(avg * 100.0) / 100.0;
+            }
+        }
+
         return new FacilityResponse(
                 doc.getId(),
                 doc.getName(),
@@ -121,8 +147,8 @@ public class FacilityService {
                 openHours,
                 doc.getSports() != null ? doc.getSports() : List.of(),
                 doc.getStatus(),
-                doc.getRatingAvg(),
-                doc.getRatingCount()
+                ratingAvg,
+                ratingCount
         );
     }
 

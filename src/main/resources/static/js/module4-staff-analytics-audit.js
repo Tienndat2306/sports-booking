@@ -732,18 +732,183 @@ function toggleWalkinCustomAmount() {
   if (wrap) wrap.classList.toggle('hidden', mode !== 'CUSTOM');
 }
 
-async function openWalkinModal() {
-  const slotSel = $('#wkSlot');
-  if (slotSel && !slotSel.options.length) {
-    const opts = [];
-    for (let mins = 6 * 60; mins <= 21 * 60; mins += 30) {
-      const label = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-      opts.push(`<option value="${label}"${label === '18:00' ? ' selected' : ''}>${label}</option>`);
+const walkinPickerState = {
+  courtId: '',
+  day: '',
+  quickStart: '',
+  slotMinutes: 30,
+  slots: [],
+  selectedSlots: new Set(),
+  requestId: 0
+};
+
+function setWalkinSlotStatus(msg = '') {
+  const el = $('#wkSlotStatus');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle('hidden', !msg);
+}
+
+function renderWalkinQuickDays() {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  const maxDay = SBSlotPicker.addIsoDays(today, 30);
+  SBSlotPicker.renderQuickDays($('#wkQuickDays'), {
+    selectedDay: walkinPickerState.day,
+    startDay: walkinPickerState.quickStart || today,
+    minDay: today,
+    maxDay,
+    prevBtn: $('#wkPrevDays'),
+    nextBtn: $('#wkNextDays'),
+    onSelect: iso => {
+      walkinPickerState.day = iso;
+      if ($('#wkDate')) $('#wkDate').value = iso;
+      walkinPickerState.selectedSlots.clear();
+      setWalkinSlotStatus('');
+      renderWalkinQuickDays();
+      loadWalkinSlots();
     }
-    slotSel.innerHTML = opts.join('');
+  });
+}
+
+function shiftWalkinDays(deltaDays) {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  const maxStart = SBSlotPicker.addIsoDays(today, 24);
+  let next = SBSlotPicker.addIsoDays(walkinPickerState.quickStart || today, deltaDays);
+  if (next < today) next = today;
+  if (next > maxStart) next = maxStart;
+  walkinPickerState.quickStart = next;
+  renderWalkinQuickDays();
+}
+
+function renderWalkinSlotSummary() {
+  const chosen = [...walkinPickerState.selectedSlots].sort();
+  const rangeEl = $('#wkSelectedRangeText');
+  const totalEl = $('#wkEstimatedTotal');
+  const submitBtn = $('#wkSubmitBtn');
+  const step = walkinPickerState.slotMinutes || 30;
+  const minRequired = step === 30 ? 2 : 1;
+
+  if (!chosen.length) {
+    if (rangeEl) rangeEl.textContent = 'Chưa chọn khung giờ';
+    if (totalEl) totalEl.textContent = '—';
+    if (submitBtn) submitBtn.disabled = true;
+    return;
   }
+
+  const label = window.SBSlotPicker
+    ? SBSlotPicker.formatRangeSummary(chosen, step)
+    : formatPosSlotRange(chosen);
+  const total = chosen.reduce((sum, s) => {
+    const it = walkinPickerState.slots.find(x => x.slotStart === s);
+    return sum + (Number(it?.priceVnd) || 0);
+  }, 0);
+  const deposit = Math.round(total * 0.3);
+
+  if (rangeEl) rangeEl.textContent = `${walkinPickerState.day} · ${label}`;
+  if (totalEl) totalEl.textContent = total > 0 ? `${total.toLocaleString('vi-VN')}đ (Cọc 30%: ${deposit.toLocaleString('vi-VN')}đ)` : 'Theo bảng giá sân';
+
+  const valid = chosen.length >= minRequired;
+  if (submitBtn) submitBtn.disabled = !valid;
+  if (!valid) {
+    setWalkinSlotStatus('Vui lòng chọn ít nhất 2 khung 30 phút liên tiếp (tối thiểu 60 phút).');
+  } else {
+    setWalkinSlotStatus('');
+  }
+}
+
+function renderWalkinSlotGrid() {
+  const gridEl = $('#wkSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const step = walkinPickerState.slotMinutes || 30;
+  const allStarts = walkinPickerState.slots.map(s => s.slotStart);
+  const byStart = new Map(walkinPickerState.slots.map(s => [s.slotStart, s]));
+
+  SBSlotPicker.renderGrid(gridEl, {
+    slots: walkinPickerState.slots,
+    slotMinutes: step,
+    selectedSlots: walkinPickerState.selectedSlots,
+    dayIso: walkinPickerState.day,
+    allowBookedWithWarning: false,
+    showPrice: true,
+    onSlotClick: item => {
+      const res = SBSlotPicker.computeContiguousSelection({
+        allSlotStarts: allStarts,
+        step,
+        currentSelected: [...walkinPickerState.selectedSlots],
+        clickedSlot: item.slotStart,
+        defaultSlots: step === 30 ? 2 : 1,
+        minSlots: step === 30 ? 2 : 1,
+        isSelectable: s => {
+          const it = byStart.get(s);
+          return Boolean(it && String(it.status || 'FREE').toUpperCase() === 'FREE' && SBSlotPicker.isFutureSlotVn(walkinPickerState.day, s));
+        }
+      });
+      if (!res.ok) {
+        setWalkinSlotStatus(res.message);
+        return;
+      }
+      walkinPickerState.selectedSlots = new Set(res.slots);
+      setWalkinSlotStatus('');
+      renderWalkinSlotGrid();
+      renderWalkinSlotSummary();
+    }
+  });
+  renderWalkinSlotSummary();
+}
+
+async function loadWalkinSlots() {
+  const gridEl = $('#wkSlotGrid');
+  if (!gridEl || !window.SBSlotPicker || !walkinPickerState.courtId || !walkinPickerState.day) return;
+  const reqId = ++walkinPickerState.requestId;
+  walkinPickerState.slots = [];
+  gridEl.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-500">Đang tải khung giờ trống của sân…</div>';
+  renderWalkinSlotSummary();
+  try {
+    const data = await SBSlotPicker.fetchSingleDaySchedule(walkinPickerState.courtId, walkinPickerState.day);
+    if (reqId !== walkinPickerState.requestId) return;
+    walkinPickerState.slots = Array.isArray(data.slots) ? data.slots : [];
+    walkinPickerState.slotMinutes = (data.slotMinutes === 30 || data.slotMinutes === 60) ? data.slotMinutes : 30;
+    walkinPickerState.selectedSlots.clear();
+    renderWalkinSlotGrid();
+  } catch (err) {
+    if (reqId !== walkinPickerState.requestId) return;
+    gridEl.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-rose-600">${escapeStaffText(err.message || 'Không tải được lịch sân.')}</div>`;
+  }
+}
+
+function onWalkinFilterChange() {
+  walkinPickerState.courtId = $('#wkCourt')?.value || '';
+  walkinPickerState.selectedSlots.clear();
+  setWalkinSlotStatus('');
+  loadWalkinSlots();
+}
+
+function onWalkinDateChange() {
+  const val = $('#wkDate')?.value;
+  if (!val) return;
+  walkinPickerState.day = val;
+  walkinPickerState.quickStart = val;
+  walkinPickerState.selectedSlots.clear();
+  setWalkinSlotStatus('');
+  renderWalkinQuickDays();
+  loadWalkinSlots();
+}
+
+async function openWalkinModal() {
+  const today = window.SBSlotPicker ? SBSlotPicker.getTodayIsoVn() : getPosTodayIso();
+  const maxDay = window.SBSlotPicker ? SBSlotPicker.addIsoDays(today, 30) : '';
+  const initialDay = ($('#staffBookingDay')?.value && $('#staffBookingDay').value >= today)
+    ? $('#staffBookingDay').value
+    : today;
+
   const dateInput = $('#wkDate');
-  if (dateInput) dateInput.value = $('#staffBookingDay')?.value || getPosTodayIso();
+  if (dateInput) {
+    dateInput.min = today;
+    if (maxDay) dateInput.max = maxDay;
+    dateInput.value = initialDay;
+  }
   if ($('#wkName')) $('#wkName').value = '';
   if ($('#wkPhone')) $('#wkPhone').value = '';
   if ($('#wkPayMode')) $('#wkPayMode').value = 'POSTPAY';
@@ -763,11 +928,20 @@ async function openWalkinModal() {
       courtSel.innerHTML = '<option value="">Chưa có sân đang hoạt động tại cơ sở này</option>';
     }
   }
+
+  walkinPickerState.courtId = courtSel?.value || '';
+  walkinPickerState.day = initialDay;
+  walkinPickerState.quickStart = initialDay;
+  walkinPickerState.selectedSlots.clear();
+  setWalkinSlotStatus('');
+
   openModal('walkinModal');
+  renderWalkinQuickDays();
+  loadWalkinSlots();
 }
 
 /**
- * UC15: Gọi API thật POST /api/v1/staff/bookings tạo đơn đặt hộ khách vãng lai (hỗ trợ 60p/90p/120p).
+ * UC15: Gọi API thật POST /api/v1/staff/bookings tạo đơn đặt hộ khách vãng lai với khung giờ đã chọn trực quan.
  */
 async function submitWalkinBooking() {
   const name = ($('#wkName')?.value || '').trim() || 'Khách vãng lai tại quầy';
@@ -777,22 +951,15 @@ async function submitWalkinBooking() {
     sbToast('Cơ sở hiện chưa có sân hoạt động để đặt tại quầy.', { type: 'warning' });
     return;
   }
-  const bookingDate = $('#wkDate')?.value || getPosTodayIso();
-  const slotStart = ($('#wkSlot')?.value || '18:00').trim().substring(0, 5);
-  const durationMins = Number($('#wkDuration')?.value || 90);
-  const method = $('#wkMethod')?.value || 'CASH';
-  const payMode = $('#wkPayMode')?.value || 'POSTPAY';
-
-  const startMins = posSlotToMinutes(slotStart);
-  if (startMins < 6 * 60 || startMins + durationMins > 22 * 60) {
-    sbToast('Khung giờ và thời lượng đã chọn vượt quá giờ đóng cửa sân (22:00).', { type: 'warning' });
+  const bookingDate = walkinPickerState.day || $('#wkDate')?.value || getPosTodayIso();
+  const slotStarts = [...walkinPickerState.selectedSlots].sort();
+  const minRequired = walkinPickerState.slotMinutes === 30 ? 2 : 1;
+  if (slotStarts.length < minRequired) {
+    setWalkinSlotStatus('Vui lòng chọn ít nhất 2 khung 30 phút liên tiếp (tối thiểu 60 phút) trên lưới lịch sân.');
     return;
   }
-
-  const slotStarts = [];
-  for (let m = startMins; m < startMins + durationMins; m += 30) {
-    slotStarts.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-  }
+  const method = $('#wkMethod')?.value || 'CASH';
+  const payMode = $('#wkPayMode')?.value || 'POSTPAY';
 
   let paidVnd = 0;
   if (payMode === 'DEPOSIT') {
@@ -825,6 +992,7 @@ async function submitWalkinBooking() {
     const body = await res.json();
     if (!res.ok || !body.success || !body.data) {
       sbToast(body.message || 'Không thể tạo đơn tại quầy. Vui lòng kiểm tra lại.', { type: 'error', title: 'Tạo đơn thất bại' });
+      loadWalkinSlots();
       return;
     }
     const bk = body.data;
@@ -854,10 +1022,255 @@ function renderAnalyticsCharts() {
 }
 
 let activeMaintenanceId = null;
+
+const maintPickerState = {
+  initialized: false,
+  courtId: '',
+  day: '',
+  quickStart: '',
+  slotMinutes: 30,
+  slots: [],
+  selectedSlots: new Set(),
+  requestId: 0
+};
+
+function setMaintSlotStatus(msg = '') {
+  const el = $('#maintSlotStatus');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle('hidden', !msg);
+}
+
+function renderMaintenanceQuickDays() {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  SBSlotPicker.renderQuickDays($('#maintQuickDays'), {
+    selectedDay: maintPickerState.day,
+    startDay: maintPickerState.quickStart || today,
+    minDay: today,
+    prevBtn: $('#maintPrevDays'),
+    nextBtn: $('#maintNextDays'),
+    onSelect: iso => {
+      maintPickerState.day = iso;
+      if ($('#maintenanceDay')) $('#maintenanceDay').value = iso;
+      maintPickerState.selectedSlots.clear();
+      setMaintSlotStatus('');
+      renderMaintenanceQuickDays();
+      loadMaintenanceSlots();
+    }
+  });
+}
+
+function shiftMaintenanceDays(deltaDays) {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  let next = SBSlotPicker.addIsoDays(maintPickerState.quickStart || today, deltaDays);
+  if (next < today) next = today;
+  maintPickerState.quickStart = next;
+  renderMaintenanceQuickDays();
+}
+
+function renderMaintenanceSelectionSummary() {
+  const chosen = [...maintPickerState.selectedSlots].sort();
+  const box = $('#maintSelectionSummary');
+  const saveBtn = $('#maintSaveBtn');
+  const fromEl = $('#maintenanceFrom');
+  const toEl = $('#maintenanceTo');
+  const step = maintPickerState.slotMinutes || 30;
+
+  if (!chosen.length) {
+    if (fromEl) fromEl.value = '';
+    if (toEl) toEl.value = '';
+    if (saveBtn) saveBtn.disabled = true;
+    if (box) {
+      box.className = 'rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2';
+      box.innerHTML = '<span>Chưa chọn khung giờ bảo trì. Hãy bấm vào các ô khung giờ bên trên để chọn.</span>';
+    }
+    return;
+  }
+
+  const fromSlot = chosen[0];
+  const toSlot = window.SBSlotPicker ? SBSlotPicker.addMinutes(chosen[chosen.length - 1], step) : posAddMinutes(chosen[chosen.length - 1], step);
+  if (fromEl) fromEl.value = fromSlot;
+  if (toEl) toEl.value = toSlot;
+  if (saveBtn) saveBtn.disabled = false;
+
+  const affectedBookingIds = new Set();
+  let bookedSlotCount = 0;
+  chosen.forEach(s => {
+    const it = maintPickerState.slots.find(x => x.slotStart === s);
+    const st = String(it?.status || 'FREE').toUpperCase();
+    if (st === 'BOOKED' || st === 'PLAYING') {
+      bookedSlotCount++;
+      if (it?.bookingId) affectedBookingIds.add(it.bookingId);
+    }
+  });
+
+  const summaryText = window.SBSlotPicker
+    ? SBSlotPicker.formatRangeSummary(chosen, step)
+    : `${fromSlot} – ${toSlot}`;
+
+  if (box) {
+    if (bookedSlotCount > 0) {
+      const bookingLabel = affectedBookingIds.size > 0
+        ? `${affectedBookingIds.size} đơn đặt sân`
+        : `${bookedSlotCount} khung đã có khách đặt`;
+      box.className = 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2';
+      box.innerHTML = `
+        <span>Khung bảo trì: <b>${escapeStaffText(maintPickerState.day)} · ${escapeStaffText(summaryText)}</b></span>
+        <span class="font-bold text-amber-800">⚠ Cảnh báo: trùng ${escapeStaffText(bookingLabel)} — hệ thống sẽ gửi thông báo &amp; liệt kê để bạn xử lý sau khi lưu.</span>`;
+    } else {
+      box.className = 'rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2';
+      box.innerHTML = `
+        <span>Khung bảo trì: <b>${escapeStaffText(maintPickerState.day)} · ${escapeStaffText(summaryText)}</b></span>
+        <span class="font-semibold text-emerald-700">✓ Toàn bộ khung đang trống, không ảnh hưởng đơn đặt nào.</span>`;
+    }
+  }
+}
+
+function renderMaintenanceSlotGrid() {
+  const gridEl = $('#maintSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const step = maintPickerState.slotMinutes || 30;
+  const allStarts = maintPickerState.slots.map(s => s.slotStart);
+  const byStart = new Map(maintPickerState.slots.map(s => [s.slotStart, s]));
+
+  SBSlotPicker.renderGrid(gridEl, {
+    slots: maintPickerState.slots,
+    slotMinutes: step,
+    selectedSlots: maintPickerState.selectedSlots,
+    dayIso: maintPickerState.day,
+    allowBookedWithWarning: true,
+    showPrice: false,
+    onSlotClick: item => {
+      const res = SBSlotPicker.computeContiguousSelection({
+        allSlotStarts: allStarts,
+        step,
+        currentSelected: [...maintPickerState.selectedSlots],
+        clickedSlot: item.slotStart,
+        defaultSlots: step === 30 ? 2 : 1,
+        minSlots: 1,
+        isSelectable: s => {
+          const it = byStart.get(s);
+          if (!it || !SBSlotPicker.isFutureSlotVn(maintPickerState.day, s)) return false;
+          const st = String(it.status || 'FREE').toUpperCase();
+          return st === 'FREE' || st === 'BOOKED' || st === 'PLAYING';
+        }
+      });
+      if (!res.ok) {
+        setMaintSlotStatus(res.message);
+        return;
+      }
+      maintPickerState.selectedSlots = new Set(res.slots);
+      setMaintSlotStatus('');
+      renderMaintenanceSlotGrid();
+      renderMaintenanceSelectionSummary();
+    }
+  });
+  renderMaintenanceSelectionSummary();
+}
+
+async function loadMaintenanceSlots() {
+  const gridEl = $('#maintSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const courtId = $('#maintenanceCourt')?.value || maintPickerState.courtId;
+  const day = $('#maintenanceDay')?.value || maintPickerState.day;
+  if (!courtId || !day) return;
+  maintPickerState.courtId = courtId;
+  maintPickerState.day = day;
+  const reqId = ++maintPickerState.requestId;
+  maintPickerState.slots = [];
+  gridEl.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-500">Đang tải lịch sân…</div>';
+  renderMaintenanceSelectionSummary();
+  try {
+    const data = await SBSlotPicker.fetchSingleDaySchedule(courtId, day);
+    if (reqId !== maintPickerState.requestId) return;
+    maintPickerState.slots = Array.isArray(data.slots) ? data.slots : [];
+    maintPickerState.slotMinutes = (data.slotMinutes === 30 || data.slotMinutes === 60) ? data.slotMinutes : 30;
+    maintPickerState.selectedSlots.clear();
+    renderMaintenanceSlotGrid();
+  } catch (err) {
+    if (reqId !== maintPickerState.requestId) return;
+    gridEl.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-rose-600">${escapeStaffText(err.message || 'Không tải được lịch sân.')}</div>`;
+  }
+}
+
+function clearMaintenanceSelection() {
+  maintPickerState.selectedSlots.clear();
+  setMaintSlotStatus('');
+  renderMaintenanceSlotGrid();
+}
+
+function onMaintenanceFilterChange() {
+  maintPickerState.courtId = $('#maintenanceCourt')?.value || '';
+  maintPickerState.selectedSlots.clear();
+  setMaintSlotStatus('');
+  loadMaintenanceSlots();
+  loadMaintenanceList();
+}
+
+function onMaintenanceDateChange() {
+  const val = $('#maintenanceDay')?.value;
+  if (!val) return;
+  maintPickerState.day = val;
+  maintPickerState.quickStart = val;
+  maintPickerState.selectedSlots.clear();
+  setMaintSlotStatus('');
+  renderMaintenanceQuickDays();
+  loadMaintenanceSlots();
+}
+
+async function initMaintenancePicker() {
+  const courtSel = $('#maintenanceCourt');
+  const dayInput = $('#maintenanceDay');
+  if (!courtSel || !dayInput || !window.SBSlotPicker) return;
+
+  const today = SBSlotPicker.getTodayIsoVn();
+  dayInput.min = today;
+  if (!dayInput.value || dayInput.value < today) {
+    dayInput.value = SBSlotPicker.addIsoDays(today, 1);
+  }
+  maintPickerState.day = dayInput.value;
+  maintPickerState.quickStart = dayInput.value;
+
+  try {
+    const groups = await SBSlotPicker.loadAllFacilityCourts();
+    if (groups.length) {
+      const prev = courtSel.value;
+      courtSel.innerHTML = groups.map(g => {
+        const opts = (g.courts || []).map(c =>
+          `<option value="${escapeStaffText(c.id)}">${escapeStaffText(c.id)} · ${escapeStaffText(c.name)}</option>`
+        ).join('');
+        return `<optgroup label="${escapeStaffText(g.facility.id)} – ${escapeStaffText(g.facility.name)}">${opts}</optgroup>`;
+      }).join('');
+      if (prev && [...courtSel.options].some(o => o.value === prev)) {
+        courtSel.value = prev;
+      }
+    }
+  } catch { /* fallback to existing options */ }
+
+  maintPickerState.courtId = courtSel.value;
+  maintPickerState.initialized = true;
+  renderMaintenanceQuickDays();
+  loadMaintenanceSlots();
+  loadMaintenanceList();
+}
+
 async function saveMaintenance() {
-  const courtId = $('#maintenanceCourt').value;
-  const request = { courtId, facilityId: courtId.split('-')[0], reason: $('#maintenanceReason').value,
-    windows: [{ day: $('#maintenanceDay').value, fromSlot: $('#maintenanceFrom').value, toSlot: $('#maintenanceTo').value }] };
+  const courtId = $('#maintenanceCourt')?.value;
+  const day = $('#maintenanceDay')?.value;
+  const fromSlot = $('#maintenanceFrom')?.value;
+  const toSlot = $('#maintenanceTo')?.value;
+  if (!courtId || !day || !fromSlot || !toSlot) {
+    setMaintSlotStatus('Vui lòng chọn khung giờ bảo trì trên lịch sân trước khi lưu.');
+    return;
+  }
+  const request = {
+    courtId,
+    facilityId: courtId.split('-')[0],
+    reason: $('#maintenanceReason')?.value || 'REPAIR',
+    windows: [{ day, fromSlot, toSlot }]
+  };
   try {
     const res = await fetch('/api/v1/owner/maintenance', { method: 'POST', headers: getStaffPosHeaders(), body: JSON.stringify(request) });
     const body = await res.json();
@@ -866,8 +1279,10 @@ async function saveMaintenance() {
       return;
     }
     activeMaintenanceId = body.data.id;
-    sbToast('Đã lưu lịch bảo trì sân thành công.', { type: 'success' });
+    sbToast(`Đã lưu lịch bảo trì sân ${courtId} (${day} · ${fromSlot}–${toSlot}).`, { type: 'success' });
+    maintPickerState.selectedSlots.clear();
     renderAffectedBookings(body.data.affectedBookings || []);
+    loadMaintenanceSlots();
     loadMaintenanceList();
   } catch (e) {
     sbToast('Không kết nối được máy chủ khi lưu lịch bảo trì.', { type: 'error' });
@@ -876,7 +1291,8 @@ async function saveMaintenance() {
 
 function renderAffectedBookings(items) {
   const el = $('#maintenanceAffected');
-  el.innerHTML = `<div class="font-bold text-amber-900">Đơn đặt bị ảnh hưởng bởi lịch bảo trì:</div>` + (items.length ? items.map(x => `<div class="mt-2 flex flex-wrap items-center justify-between gap-2"><span>Đơn <b>${x.bookingId}</b> ${x.resolution ? `· Đã xử lý: ${x.resolution}` : ''}</span><div class="flex gap-2">${!x.resolution ? `<button class="btn2 !py-1.5 text-xs" onclick="resolveMaintenance('${x.bookingId}','RESCHEDULE_COURT')">Đổi sân</button><button class="btn2 !py-1.5 text-xs" onclick="resolveMaintenance('${x.bookingId}','RESCHEDULE_TIME')">Đổi giờ</button><button class="btn2 !py-1.5 text-xs !text-rose-600" onclick="resolveMaintenance('${x.bookingId}','CANCEL_FULL_REFUND')">Hủy & hoàn 100%</button>` : ''}</div></div>`).join('') : '<div class="mt-2">Không có đơn đặt bị ảnh hưởng.</div>');
+  if (!el) return;
+  el.innerHTML = `<div class="font-bold text-amber-900">Đơn đặt bị ảnh hưởng bởi lịch bảo trì:</div>` + (items.length ? items.map(x => `<div class="mt-2 flex flex-wrap items-center justify-between gap-2"><span>Đơn <b>${escapeStaffText(x.bookingId)}</b> ${x.resolution ? `· Đã xử lý: ${escapeStaffText(x.resolution)}` : ''}</span><div class="flex gap-2">${!x.resolution ? `<button type="button" class="btn2 !py-1.5 text-xs" onclick="resolveMaintenance('${escapeStaffText(x.bookingId)}','RESCHEDULE_COURT')">Đổi sân</button><button type="button" class="btn2 !py-1.5 text-xs" onclick="resolveMaintenance('${escapeStaffText(x.bookingId)}','RESCHEDULE_TIME')">Đổi giờ</button><button type="button" class="btn2 !py-1.5 text-xs !text-rose-600" onclick="resolveMaintenance('${escapeStaffText(x.bookingId)}','CANCEL_FULL_REFUND')">Hủy & hoàn 100%</button>` : ''}</div></div>`).join('') : '<div class="mt-2">Không có đơn đặt bị ảnh hưởng.</div>');
 }
 
 async function loadMaintenanceList() {
@@ -887,8 +1303,8 @@ async function loadMaintenanceList() {
     const res = await fetch(`/api/v1/owner/maintenance?facilityId=${encodeURIComponent(facilityId)}`, { headers: getStaffPosHeaders() });
     const body = await res.json(); if (!res.ok || !body.success) throw new Error(body.message || 'Không tải được lịch');
     const rows = body.data || [];
-    el.innerHTML = rows.length ? rows.map(item => `<div class="card flex flex-wrap items-center justify-between gap-2 !p-3"><span><b>${item.courtId}</b> · ${item.windows?.map(w => `${w.day} ${w.fromSlot}-${w.toSlot}`).join(', ')} · ${item.reason || ''}</span><span class="flex gap-2"><button class="btn2 !py-1 text-xs" onclick="viewMaintenanceAffected('${item.id}')">Đơn ảnh hưởng</button><button class="btn2 !py-1 text-xs" onclick="completeMaintenance('${item.id}')">Hoàn tất</button><button class="btn2 !py-1 text-xs !text-rose-600" onclick="cancelMaintenance('${item.id}')">Hủy lịch</button></span></div>`).join('') : '<div class="text-slate-500">Chưa có lịch bảo trì đang hoạt động tại cơ sở này.</div>';
-  } catch (error) { el.innerHTML = `<div class="text-rose-600">${error.message}</div>`; }
+    el.innerHTML = rows.length ? rows.map(item => `<div class="card flex flex-wrap items-center justify-between gap-2 !p-3"><span><b>${escapeStaffText(item.courtId)}</b> · ${escapeStaffText(item.windows?.map(w => `${w.day} ${w.fromSlot}-${w.toSlot}`).join(', '))} · ${escapeStaffText(item.reason || '')}</span><span class="flex gap-2"><button type="button" class="btn2 !py-1 text-xs" onclick="viewMaintenanceAffected('${escapeStaffText(item.id)}')">Đơn ảnh hưởng</button><button type="button" class="btn2 !py-1 text-xs" onclick="completeMaintenance('${escapeStaffText(item.id)}')">Hoàn tất</button><button type="button" class="btn2 !py-1 text-xs !text-rose-600" onclick="cancelMaintenance('${escapeStaffText(item.id)}')">Hủy lịch</button></span></div>`).join('') : '<div class="text-slate-500">Chưa có lịch bảo trì đang hoạt động tại cơ sở này.</div>';
+  } catch (error) { el.innerHTML = `<div class="text-rose-600">${escapeStaffText(error.message)}</div>`; }
 }
 
 async function viewMaintenanceAffected(id) {
@@ -920,6 +1336,7 @@ async function completeMaintenance(id) {
     }
     sbToast('Đã hoàn tất lịch bảo trì và mở lại khung giờ.', { type: 'success' });
     loadMaintenanceList();
+    loadMaintenanceSlots();
   } catch (err) {
     sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
   }
@@ -943,50 +1360,262 @@ async function cancelMaintenance(id) {
     }
     sbToast('Đã hủy lịch bảo trì và mở lại khung giờ.', { type: 'success' });
     loadMaintenanceList();
+    loadMaintenanceSlots();
   } catch (err) {
     sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
   }
 }
 
-async function resolveMaintenance(bookingId, resolution) {
-  if (!activeMaintenanceId) return;
-  let newCourtId = null;
-  let newBookingDate = null;
-  let newSlotStarts = null;
+const maintResolveState = {
+  bookingId: '',
+  resolution: 'RESCHEDULE_TIME',
+  courtId: '',
+  day: '',
+  quickStart: '',
+  slotMinutes: 30,
+  slots: [],
+  selectedSlots: new Set(),
+  requestId: 0
+};
 
-  if (resolution === 'RESCHEDULE_COURT') {
-    const courtOptions = (typeof allCourts !== 'undefined' && allCourts.length)
-      ? allCourts.map(c => ({ value: c.id, label: `${c.id} · ${c.name}` }))
-      : null;
-    const ans = await sbPrompt({
-      title: 'Đổi sân cho đơn bị ảnh hưởng',
-      message: `Chọn sân thay thế cho đơn ${bookingId}.`,
-      fields: [courtOptions
-        ? { name: 'newCourtId', label: 'Sân thay thế', type: 'select', options: courtOptions, required: true }
-        : { name: 'newCourtId', label: 'Mã sân thay thế', placeholder: 'VD: FAC01-FB-02', required: true }],
-      confirmText: 'Xác nhận đổi sân'
+function setMaintResolveStatus(msg = '') {
+  const el = $('#mrStatus');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle('hidden', !msg);
+}
+
+function closeMaintResolveModal() {
+  maintResolveState.requestId++;
+  maintResolveState.selectedSlots.clear();
+  setMaintResolveStatus('');
+  closeModal('maintResolveModal');
+}
+
+function renderMaintResolveQuickDays() {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  const maxDay = SBSlotPicker.addIsoDays(today, 30);
+  SBSlotPicker.renderQuickDays($('#mrQuickDays'), {
+    selectedDay: maintResolveState.day,
+    startDay: maintResolveState.quickStart || today,
+    minDay: today,
+    maxDay,
+    prevBtn: $('#mrPrevDays'),
+    nextBtn: $('#mrNextDays'),
+    onSelect: iso => {
+      maintResolveState.day = iso;
+      if ($('#mrDate')) $('#mrDate').value = iso;
+      maintResolveState.selectedSlots.clear();
+      setMaintResolveStatus('');
+      renderMaintResolveQuickDays();
+      loadMaintResolveSlots();
+    }
+  });
+}
+
+function shiftMaintResolveDays(deltaDays) {
+  if (!window.SBSlotPicker) return;
+  const today = SBSlotPicker.getTodayIsoVn();
+  let next = SBSlotPicker.addIsoDays(maintResolveState.quickStart || today, deltaDays);
+  if (next < today) next = today;
+  maintResolveState.quickStart = next;
+  renderMaintResolveQuickDays();
+}
+
+function renderMaintResolveSummary() {
+  const chosen = [...maintResolveState.selectedSlots].sort();
+  const el = $('#mrSelectedSummary');
+  const submitBtn = $('#mrSubmitBtn');
+  const step = maintResolveState.slotMinutes || 30;
+  const minReq = step === 30 ? 2 : 1;
+
+  if (!chosen.length) {
+    if (el) el.textContent = 'Chưa chọn khung giờ';
+    if (submitBtn) submitBtn.disabled = true;
+    return;
+  }
+  const label = window.SBSlotPicker ? SBSlotPicker.formatRangeSummary(chosen, step) : formatPosSlotRange(chosen);
+  if (el) el.textContent = `${maintResolveState.courtId} · ${maintResolveState.day} · ${label}`;
+  const valid = chosen.length >= minReq;
+  if (submitBtn) submitBtn.disabled = !valid;
+  if (!valid) {
+    setMaintResolveStatus('Vui lòng chọn ít nhất 2 khung 30 phút liên tiếp (tối thiểu 60 phút).');
+  } else {
+    setMaintResolveStatus('');
+  }
+}
+
+function renderMaintResolveSlotGrid() {
+  const gridEl = $('#mrSlotGrid');
+  if (!gridEl || !window.SBSlotPicker) return;
+  const step = maintResolveState.slotMinutes || 30;
+  const allStarts = maintResolveState.slots.map(s => s.slotStart);
+  const byStart = new Map(maintResolveState.slots.map(s => [s.slotStart, s]));
+
+  SBSlotPicker.renderGrid(gridEl, {
+    slots: maintResolveState.slots,
+    slotMinutes: step,
+    selectedSlots: maintResolveState.selectedSlots,
+    dayIso: maintResolveState.day,
+    allowBookedWithWarning: false,
+    showPrice: true,
+    onSlotClick: item => {
+      const res = SBSlotPicker.computeContiguousSelection({
+        allSlotStarts: allStarts,
+        step,
+        currentSelected: [...maintResolveState.selectedSlots],
+        clickedSlot: item.slotStart,
+        defaultSlots: step === 30 ? 2 : 1,
+        minSlots: step === 30 ? 2 : 1,
+        isSelectable: s => {
+          const it = byStart.get(s);
+          return Boolean(it && String(it.status || 'FREE').toUpperCase() === 'FREE' && SBSlotPicker.isFutureSlotVn(maintResolveState.day, s));
+        }
+      });
+      if (!res.ok) {
+        setMaintResolveStatus(res.message);
+        return;
+      }
+      maintResolveState.selectedSlots = new Set(res.slots);
+      setMaintResolveStatus('');
+      renderMaintResolveSlotGrid();
+      renderMaintResolveSummary();
+    }
+  });
+  renderMaintResolveSummary();
+}
+
+async function loadMaintResolveSlots() {
+  const gridEl = $('#mrSlotGrid');
+  if (!gridEl || !window.SBSlotPicker || !maintResolveState.courtId || !maintResolveState.day) return;
+  const reqId = ++maintResolveState.requestId;
+  maintResolveState.slots = [];
+  gridEl.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-500">Đang tải lịch sân…</div>';
+  renderMaintResolveSummary();
+  try {
+    const data = await SBSlotPicker.fetchSingleDaySchedule(maintResolveState.courtId, maintResolveState.day);
+    if (reqId !== maintResolveState.requestId) return;
+    maintResolveState.slots = Array.isArray(data.slots) ? data.slots : [];
+    maintResolveState.slotMinutes = (data.slotMinutes === 30 || data.slotMinutes === 60) ? data.slotMinutes : 30;
+    maintResolveState.selectedSlots.clear();
+    renderMaintResolveSlotGrid();
+  } catch (err) {
+    if (reqId !== maintResolveState.requestId) return;
+    gridEl.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-rose-600">${escapeStaffText(err.message || 'Không tải được lịch sân.')}</div>`;
+  }
+}
+
+function onMaintResolveFilterChange() {
+  maintResolveState.courtId = $('#mrCourt')?.value || '';
+  maintResolveState.selectedSlots.clear();
+  setMaintResolveStatus('');
+  loadMaintResolveSlots();
+}
+
+function onMaintResolveDateChange() {
+  const val = $('#mrDate')?.value;
+  if (!val) return;
+  maintResolveState.day = val;
+  maintResolveState.quickStart = val;
+  maintResolveState.selectedSlots.clear();
+  setMaintResolveStatus('');
+  renderMaintResolveQuickDays();
+  loadMaintResolveSlots();
+}
+
+async function openMaintResolveModal(bookingId, resolution) {
+  const today = window.SBSlotPicker ? SBSlotPicker.getTodayIsoVn() : getPosTodayIso();
+  const maxDay = window.SBSlotPicker ? SBSlotPicker.addIsoDays(today, 30) : '';
+  const defaultDay = ($('#maintenanceDay')?.value && $('#maintenanceDay').value >= today)
+    ? $('#maintenanceDay').value
+    : today;
+
+  maintResolveState.bookingId = bookingId;
+  maintResolveState.resolution = resolution;
+  maintResolveState.day = defaultDay;
+  maintResolveState.quickStart = defaultDay;
+  maintResolveState.selectedSlots.clear();
+
+  if ($('#mrModalTitle')) {
+    $('#mrModalTitle').textContent = resolution === 'RESCHEDULE_COURT'
+      ? `Đổi sân cho đơn ${bookingId}`
+      : `Đổi giờ cho đơn ${bookingId}`;
+  }
+  if ($('#mrDate')) {
+    $('#mrDate').min = today;
+    if (maxDay) $('#mrDate').max = maxDay;
+    $('#mrDate').value = defaultDay;
+  }
+
+  const courtSel = $('#mrCourt');
+  if (courtSel && window.SBSlotPicker) {
+    try {
+      const groups = await SBSlotPicker.loadAllFacilityCourts();
+      courtSel.innerHTML = groups.map(g => {
+        const opts = (g.courts || []).map(c =>
+          `<option value="${escapeStaffText(c.id)}">${escapeStaffText(c.id)} · ${escapeStaffText(c.name)}</option>`
+        ).join('');
+        return `<optgroup label="${escapeStaffText(g.facility.id)} – ${escapeStaffText(g.facility.name)}">${opts}</optgroup>`;
+      }).join('');
+    } catch { /* fallback */ }
+    const maintCourt = $('#maintenanceCourt')?.value;
+    if (resolution === 'RESCHEDULE_TIME' && maintCourt && [...courtSel.options].some(o => o.value === maintCourt)) {
+      courtSel.value = maintCourt;
+    } else if (resolution === 'RESCHEDULE_COURT' && maintCourt) {
+      const alt = [...courtSel.options].find(o => o.value !== maintCourt);
+      if (alt) courtSel.value = alt.value;
+    }
+    maintResolveState.courtId = courtSel.value;
+  }
+
+  setMaintResolveStatus('');
+  openModal('maintResolveModal');
+  renderMaintResolveQuickDays();
+  loadMaintResolveSlots();
+}
+
+async function submitMaintResolveModal() {
+  if (!activeMaintenanceId || !maintResolveState.bookingId) return;
+  const chosen = [...maintResolveState.selectedSlots].sort();
+  if (!chosen.length) {
+    setMaintResolveStatus('Vui lòng chọn khung giờ trống trên lịch sân.');
+    return;
+  }
+  try {
+    const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, {
+      method: 'POST',
+      headers: getStaffPosHeaders(),
+      body: JSON.stringify({
+        bookingId: maintResolveState.bookingId,
+        resolution: maintResolveState.resolution,
+        newCourtId: maintResolveState.courtId,
+        newBookingDate: maintResolveState.day,
+        newSlotStarts: chosen
+      })
     });
-    if (!ans) return;
-    newCourtId = ans.newCourtId;
-  } else if (resolution === 'RESCHEDULE_TIME') {
-    const bounds = typeof getBookingDateBounds === 'function' ? getBookingDateBounds() : { min: '', max: '' };
-    const ans = await sbPrompt({
-      title: 'Đổi giờ cho đơn bị ảnh hưởng',
-      message: `Chọn ngày mới và khung giờ bắt đầu cho đơn ${bookingId}.`,
-      fields: [
-        { name: 'newBookingDate', label: 'Ngày thi đấu mới', type: 'date', value: bounds.min, min: bounds.min, max: bounds.max, required: true },
-        { name: 'slots', label: 'Khung giờ bắt đầu (phân tách bằng dấu phẩy)', placeholder: 'VD: 18:00, 19:00', required: true }
-      ],
-      confirmText: 'Xác nhận đổi giờ'
-    });
-    if (!ans) return;
-    newBookingDate = ans.newBookingDate;
-    newSlotStarts = ans.slots.split(',').map(x => x.trim()).filter(Boolean);
-    if (!newSlotStarts.length) {
-      sbToast('Vui lòng nhập ít nhất một khung giờ hợp lệ.', { type: 'warning' });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      setMaintResolveStatus(body.message || 'Không thể xử lý đơn bị ảnh hưởng.');
+      loadMaintResolveSlots();
       return;
     }
-  } else if (resolution === 'CANCEL_FULL_REFUND') {
+    closeMaintResolveModal();
+    sbToast('Đã đổi lịch thành công cho đơn bị ảnh hưởng bảo trì.', { type: 'success' });
+    if (body.data?.affectedBookings) renderAffectedBookings(body.data.affectedBookings);
+    loadMaintenanceSlots();
+  } catch (err) {
+    setMaintResolveStatus('Không kết nối được máy chủ. Vui lòng thử lại.');
+  }
+}
+
+async function resolveMaintenance(bookingId, resolution) {
+  if (!activeMaintenanceId) return;
+  if (resolution === 'RESCHEDULE_COURT' || resolution === 'RESCHEDULE_TIME') {
+    await openMaintResolveModal(bookingId, resolution);
+    return;
+  }
+  if (resolution === 'CANCEL_FULL_REFUND') {
     const ok = await sbConfirm({
       title: 'Hủy đơn & hoàn 100% tiền cọc',
       message: `Xác nhận hủy đơn ${bookingId} do bảo trì sân và hoàn lại 100% tiền đã thanh toán cho khách?`,
@@ -996,12 +1625,11 @@ async function resolveMaintenance(bookingId, resolution) {
     });
     if (!ok) return;
   }
-
   try {
     const res = await fetch(`/api/v1/owner/maintenance/${activeMaintenanceId}/resolve`, {
       method: 'POST',
       headers: getStaffPosHeaders(),
-      body: JSON.stringify({ bookingId, resolution, newCourtId, newBookingDate, newSlotStarts })
+      body: JSON.stringify({ bookingId, resolution, newCourtId: null, newBookingDate: null, newSlotStarts: null })
     });
     const body = await res.json();
     if (!res.ok || !body.success) {
@@ -1009,8 +1637,7 @@ async function resolveMaintenance(bookingId, resolution) {
       return;
     }
     sbToast('Đã xử lý đơn đặt bị ảnh hưởng theo phương án đã chọn.', { type: 'success' });
-    const item = body.data.affectedBookings?.find(x => x.bookingId === bookingId);
-    if (item) renderAffectedBookings(body.data.affectedBookings);
+    if (body.data?.affectedBookings) renderAffectedBookings(body.data.affectedBookings);
   } catch (err) {
     sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
   }
@@ -1137,7 +1764,14 @@ async function loadAnalyticsFromApi() {
     ]);
     const unified = unifiedRes && unifiedRes.success ? unifiedRes.data : null;
     latestUnifiedReport = unified;
-    if (unified) renderUnifiedRevenueBreakdown(unified);
+    if (unified) {
+      renderUnifiedRevenueBreakdown(unified);
+    } else {
+      const box = $('#unifiedRevenueBreakdown');
+      const netBadge = $('#unifiedNetBadge');
+      if (netBadge) netBadge.textContent = 'Thực thu: —';
+      if (box) box.innerHTML = `<div class="text-xs text-rose-600">Không tải được cơ cấu doanh thu 3 nguồn${unifiedRes?.message ? `: ${escapeStaffText(unifiedRes.message)}` : '.'}</div>`;
+    }
 
     const revenues = results.flatMap(x => x.revenue), usage = results.flatMap(x => x.usage);
     const total = unified ? (unified.totalRevenueVnd || 0) : revenues.reduce((s, x) => s + (x.revenueVnd || 0), 0);
@@ -1183,7 +1817,12 @@ async function loadAnalyticsFromApi() {
       const max = Math.max(1, ...hours.values());
       $('#hrs').innerHTML = Array.from({ length: 17 }, (_, i) => { const h = i + 5, v = hours.get(h) || 0; return `<div class="flex-1 rounded-t-md bg-emerald-${h >= 17 && h <= 21 ? '600' : '300'}" style="height:${Math.max(2, v / max * 100)}%" title="${h}:00 · ${v} lượt"></div>`; }).join('');
     }
-  } catch (err) { console.warn('Không tải được thống kê từ Cassandra', err); if ($('#kpi')) $('#kpi').innerHTML = `<div class="card text-sm text-rose-600">Không tải được thống kê: ${err.message}</div>`; }
+  } catch (err) {
+    console.warn('Không tải được thống kê từ Cassandra', err);
+    if ($('#kpi')) $('#kpi').innerHTML = `<div class="card text-sm text-rose-600">Không tải được thống kê: ${escapeStaffText(err.message)}</div>`;
+    if ($('#unifiedRevenueBreakdown')) $('#unifiedRevenueBreakdown').innerHTML = `<div class="text-xs text-rose-600">Không tải được cơ cấu doanh thu 3 nguồn: ${escapeStaffText(err.message)}</div>`;
+    if ($('#unifiedNetBadge')) $('#unifiedNetBadge').textContent = 'Thực thu: —';
+  }
   finally { analyticsRequestActive = false; }
 }
 

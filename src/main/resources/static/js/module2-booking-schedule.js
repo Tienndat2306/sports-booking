@@ -149,6 +149,7 @@ function mapApiSlotStatus(status) {
   const s = (status || '').toUpperCase();
   if (s === 'PLAYING') return 'playing';
   if (s === 'BOOKED') return 'booked';
+  if (s === 'CHILD_BUSY') return 'busy';
   if (s === 'HELD') return 'held';
   if (s === 'MAINTENANCE') return 'mt';
   if (s === 'EVENT_LOCKED') return 'event';
@@ -569,6 +570,11 @@ function connectScheduleSse(facilityId) {
         if (!msg.courtId || !Array.isArray(msg.slotStarts)) return;
 
         const mapped = mapApiSlotStatus(msg.status);
+        const touchedComposite = allCourts.some(c => c.id === msg.courtId && Array.isArray(c.childCourtIds) && c.childCourtIds.length);
+        if (msg.type === 'SLOT_RELEASED' || touchedComposite) {
+          loadFacilitySchedules();
+          return;
+        }
         if (!slotStates[msg.courtId]) slotStates[msg.courtId] = {};
         msg.slotStarts.forEach(slotStr => {
           if (!slotStr) return;
@@ -612,6 +618,7 @@ function connectUserNotificationSse() {
       }
     });
     ['maintenance-affected', 'match-joined', 'match-join-request', 'match-approved', 'match-rejected', 'match-left',
+      'match-leave-request', 'match-leave-approved', 'match-leave-rejected',
       'following-new-match', 'friend-added', 'friend-request', 'friend-accepted', 'new-follower'].forEach(eventName => userEventSource.addEventListener(eventName, ev => {
       try {
         const msg = JSON.parse(ev.data);
@@ -622,6 +629,9 @@ function connectUserNotificationSse() {
           'match-approved': { type: 'success', title: 'Yêu cầu tham gia đã được duyệt' },
           'match-rejected': { type: 'warning', title: 'Yêu cầu tham gia bị từ chối' },
           'match-left': { type: 'info', title: 'Thành viên rời kèo' },
+          'match-leave-request': { type: 'warning', title: 'Thành viên xin rời kèo' },
+          'match-leave-approved': { type: 'success', title: 'Chủ kèo đã đồng ý cho rời kèo' },
+          'match-leave-rejected': { type: 'warning', title: 'Yêu cầu rời kèo chưa được đồng ý' },
           'match-joined': { type: 'info', title: 'Cập nhật kèo giao lưu' },
           'following-new-match': { type: 'info', title: 'Kèo mới từ người bạn theo dõi' },
           'friend-added': { type: 'success', title: 'Bạn mới trên PlayCourt' },
@@ -691,6 +701,9 @@ function grid() {
         h += `<td class="!border-0 !p-0"><button class="slot w-full bg-slate-100 text-slate-400 cursor-not-allowed" title="${slotStr}–${endStr} · Khung giờ đã qua hoặc ngoài hạn đặt sân" disabled>Hết hạn</button></td>`;
       } else if (st === 'booked' || st === 'held') {
         h += `<td class="!border-0 !p-0"><button title="${slotStr}–${endStr} · Click để đăng ký Danh sách chờ (Waitlist UC13)" class="slot w-full ${cl}" onclick="openWaitlist('${c.id}','${slotStr}','${st}')">${st === 'held' ? 'Giữ' : 'Đã đặt'}</button></td>`;
+      } else if (st === 'busy') {
+        const busyReason = ((slotBlockReasons[c.id] || {})[slotStr] || 'Sân con đang bận').replace(/"/g, '&quot;');
+        h += `<td class="!border-0 !p-0"><button type="button" class="slot w-full busy cursor-not-allowed" title="${slotStr}–${endStr} · ${busyReason}" disabled>Bận</button></td>`;
       } else if (st === 'mt') {
         h += `<td class="!border-0 !p-0"><button class="slot w-full mt" title="${slotStr}–${endStr} · Bảo trì" disabled>Bảo trì</button></td>`;
       } else if (st === 'event') {
@@ -1211,6 +1224,9 @@ const rescheduleState = {
   slotMinutes: 30,
   slots: [],
   selectedSlots: new Set(),
+  additionalDepositVnd: 0,
+  newDepositVnd: 0,
+  newTotalVnd: 0,
   requestId: 0,
   submitting: false
 };
@@ -1312,18 +1328,37 @@ function renderRescheduleSummary() {
   const chosen = [...rescheduleState.selectedSlots].sort();
   const slotsTextEl = $('#rsSelectedSlotsText');
   const newTotalEl = $('#rsNewTotal');
+  const newDepositLabelEl = $('#rsNewDepositLabel');
+  const newDepositEl = $('#rsNewDeposit');
   const carriedEl = $('#rsCarriedPaid');
+  const extraDepEl = $('#rsAdditionalDeposit');
   const remEl = $('#rsEstimatedRemaining');
+  const extraPayBox = $('#rsExtraPayBox');
+  const extraPayHint = $('#rsExtraPayHint');
+  const extraPayBadge = $('#rsExtraPayBadge');
   const submitBtn = $('#rsSubmitBtn');
 
   const carriedPaid = Number(b?.paidVnd || 0);
+  const depositPct = Number(b?.depositPercent) > 0
+    ? Number(b.depositPercent)
+    : (Number(b?.totalVnd) > 0 && Number(b?.depositVnd) >= Number(b?.totalVnd) ? 100 : 30);
   if (carriedEl) carriedEl.textContent = bookingMoney(carriedPaid);
+  if (newDepositLabelEl) newDepositLabelEl.textContent = `Cọc mới (${depositPct}%):`;
 
   if (!chosen.length) {
+    rescheduleState.newTotalVnd = 0;
+    rescheduleState.newDepositVnd = 0;
+    rescheduleState.additionalDepositVnd = 0;
     if (slotsTextEl) slotsTextEl.textContent = 'Chưa chọn khung giờ';
     if (newTotalEl) newTotalEl.textContent = '—';
+    if (newDepositEl) newDepositEl.textContent = '—';
+    if (extraDepEl) extraDepEl.textContent = '—';
     if (remEl) remEl.textContent = '—';
-    if (submitBtn) submitBtn.disabled = true;
+    if (extraPayBox) extraPayBox.classList.add('hidden');
+    if (submitBtn) {
+      submitBtn.textContent = 'Xác nhận đổi lịch';
+      submitBtn.disabled = true;
+    }
     return;
   }
 
@@ -1333,18 +1368,74 @@ function renderRescheduleSummary() {
     const item = rescheduleState.slots.find(x => x.slotStart === slotStart);
     return sum + (Number(item?.priceVnd) || 0);
   }, 0);
-  const remaining = Math.max(0, newTotal - carriedPaid);
+  const newDeposit = Math.round(newTotal * (depositPct / 100));
+  const additionalDeposit = Math.max(0, newDeposit - carriedPaid);
+  const remainingAtCounter = Math.max(0, newTotal - (carriedPaid + additionalDeposit));
+
+  rescheduleState.newTotalVnd = newTotal;
+  rescheduleState.newDepositVnd = newDeposit;
+  rescheduleState.additionalDepositVnd = additionalDeposit;
 
   if (slotsTextEl) slotsTextEl.textContent = `${rescheduleState.day} · ${slotLabel}`;
   if (newTotalEl) newTotalEl.textContent = bookingMoney(newTotal);
-  if (remEl) remEl.textContent = bookingMoney(remaining);
+  if (newDepositEl) newDepositEl.textContent = bookingMoney(newDeposit);
+  if (extraDepEl) {
+    extraDepEl.textContent = additionalDeposit > 0 ? bookingMoney(additionalDeposit) : '0đ (Không cần đóng thêm)';
+    extraDepEl.className = additionalDeposit > 0 ? 'font-extrabold text-amber-700' : 'font-semibold text-emerald-700';
+  }
+  if (remEl) remEl.textContent = bookingMoney(remainingAtCounter);
+
+  if (extraPayBox) {
+    if (additionalDeposit > 0) {
+      extraPayBox.classList.remove('hidden');
+      if (extraPayBadge) extraPayBadge.textContent = `+${bookingMoney(additionalDeposit)}`;
+      if (extraPayHint) {
+        extraPayHint.textContent = `Khung giờ mới có giá ${bookingMoney(newTotal)}, yêu cầu cọc ${depositPct}% (${bookingMoney(newDeposit)}). Bạn đã đóng ${bookingMoney(carriedPaid)}, cần đóng bổ sung ${bookingMoney(additionalDeposit)} để hoàn tất đổi lịch.`;
+      }
+      if (typeof renderDynamicVietQr === 'function') {
+        renderDynamicVietQr(
+          'rsVietQrBox',
+          additionalDeposit,
+          `DOILICH-${b?.code || b?.id || 'PLAYCOURT'}`,
+          'Quét mã bằng app ngân hàng để đóng bổ sung tiền cọc đổi lịch'
+        );
+      }
+    } else {
+      extraPayBox.classList.add('hidden');
+    }
+  }
+
+  const oldSameCourtDay = Boolean(b && b.courtId === rescheduleState.courtId && b.bookingDate === rescheduleState.day);
+  const oldSlotSet = new Set(Array.isArray(b?.slotStarts) ? b.slotStarts : []);
+  const isIdenticalToOld = oldSameCourtDay
+    && chosen.length === oldSlotSet.size
+    && chosen.every(s => oldSlotSet.has(s));
+
   const valid30 = rsStep !== 30 || (chosen.length >= 2 && areSlotsContiguous(chosen, 30));
-  if (submitBtn) submitBtn.disabled = rescheduleState.submitting || !valid30;
+  if (submitBtn) {
+    submitBtn.disabled = rescheduleState.submitting || !valid30 || isIdenticalToOld;
+    if (!rescheduleState.submitting) {
+      submitBtn.textContent = additionalDeposit > 0
+        ? `Đóng thêm ${bookingMoney(additionalDeposit)} & Đổi lịch`
+        : 'Xác nhận đổi lịch';
+    }
+  }
   if (!valid30) {
     setRescheduleStatus('Vui lòng chọn ít nhất 2 khung 30 phút liên tiếp (tối thiểu 60 phút, VD: 60p, 90p hoặc 120p).');
+  } else if (isIdenticalToOld) {
+    setRescheduleStatus('Bạn đang chọn trùng hoàn toàn với lịch hiện tại. Hãy bấm thêm khung phía sau để tăng thời lượng hoặc chọn khung khác để dời giờ.');
   } else {
     setRescheduleStatus('');
   }
+}
+
+function isRescheduleSlotSelectable(item, oldSameCourtDay, oldSlots) {
+  if (!item) return false;
+  if (!isBookableSlot(rescheduleState.day, item.slotStart)) return false;
+  const st = (item.status || 'FREE').toUpperCase();
+  if (st === 'FREE') return true;
+  const isOld = oldSameCourtDay && oldSlots.has(item.slotStart);
+  return isOld && st !== 'MAINTENANCE' && st !== 'EVENT_LOCKED' && st !== 'PLAYING';
 }
 
 function renderRescheduleSlotGrid() {
@@ -1371,11 +1462,7 @@ function renderRescheduleSlotGrid() {
     let disabled = false;
     let cls = '';
 
-    if (isOwnOldSlot) {
-      disabled = true;
-      badgeText = 'Đơn cũ';
-      cls = 'border-sky-300 bg-sky-50 text-sky-700 cursor-not-allowed';
-    } else if (rawStatus === 'PLAYING') {
+    if (rawStatus === 'PLAYING') {
       disabled = true;
       badgeText = 'Đang chơi';
       cls = 'border-sky-300 bg-sky-100/80 text-sky-800 font-semibold cursor-not-allowed';
@@ -1391,10 +1478,24 @@ function renderRescheduleSlotGrid() {
       disabled = true;
       badgeText = 'Sự kiện';
       cls = 'border-indigo-200 bg-indigo-50 text-indigo-700 cursor-not-allowed';
+    } else if (isOwnOldSlot) {
+      // Cho phép chọn lại các khung thuộc chính đơn cũ để dời giờ (VD: 06:00-07:00 -> 06:30-07:30) hoặc tăng thời lượng (06:00-08:00)
+      disabled = false;
+      if (isSelected) {
+        badgeText = item.priceVnd ? `${Math.round(item.priceVnd / 1000)}k · Giữ lại` : 'Đơn cũ · Đã chọn';
+        cls = 'border-emerald-600 bg-emerald-600 text-white shadow-sm cursor-pointer';
+      } else {
+        badgeText = item.priceVnd ? `${Math.round(item.priceVnd / 1000)}k · Đơn cũ` : 'Đơn cũ';
+        cls = 'border-sky-300 bg-sky-50 text-sky-800 hover:border-emerald-500 hover:bg-emerald-50/70 cursor-pointer';
+      }
     } else if (rawStatus === 'BOOKED') {
       disabled = true;
       badgeText = 'Đã đặt';
       cls = 'border-rose-200 bg-rose-50 text-rose-600 cursor-not-allowed';
+    } else if (rawStatus === 'CHILD_BUSY') {
+      disabled = true;
+      badgeText = 'Bận';
+      cls = 'border-orange-200 bg-orange-50 text-orange-700 cursor-not-allowed';
     } else if (rawStatus === 'HELD') {
       disabled = true;
       badgeText = 'Đang giữ';
@@ -1425,13 +1526,7 @@ function renderRescheduleSlotGrid() {
           currentSlots: [...rescheduleState.selectedSlots].sort(),
           clickedSlot: slotStart,
           defaultMinutes: 60,
-          isFree: s => {
-            const it = slotByStart.get(s);
-            if (!it) return false;
-            const st = (it.status || 'FREE').toUpperCase();
-            const isOld = oldSameCourtDay && oldSlots.has(s);
-            return !isOld && st === 'FREE' && isBookableSlot(rescheduleState.day, s);
-          }
+          isFree: s => isRescheduleSlotSelectable(slotByStart.get(s), oldSameCourtDay, oldSlots)
         });
         if (!result.ok) {
           setRescheduleStatus(result.message);
@@ -1476,10 +1571,13 @@ async function loadRescheduleSlots() {
     } else {
       rescheduleState.slotMinutes = detectStepMinutesFromSlots(body.data.slots.map(s => s.slotStart), 30);
     }
-    // Bỏ những khung giờ vừa chọn nếu không còn trống hoặc đã qua giờ
+    // Bỏ những khung giờ vừa chọn nếu không còn khả dụng hoặc đã qua giờ (vẫn giữ nếu thuộc chính đơn cũ)
+    const oldB = rescheduleState.booking;
+    const sameCourtDay = Boolean(oldB && oldB.courtId === rescheduleState.courtId && oldB.bookingDate === rescheduleState.day);
+    const oldSet = new Set(Array.isArray(oldB?.slotStarts) ? oldB.slotStarts : []);
     [...rescheduleState.selectedSlots].forEach(slotStart => {
       const found = rescheduleState.slots.find(s => s.slotStart === slotStart);
-      if (!found || (found.status || 'FREE').toUpperCase() !== 'FREE' || !isBookableSlot(rescheduleState.day, slotStart)) {
+      if (!isRescheduleSlotSelectable(found, sameCourtDay, oldSet)) {
         rescheduleState.selectedSlots.delete(slotStart);
       }
     });
@@ -1621,6 +1719,8 @@ async function submitRescheduleBooking() {
 
   try {
     const reason = ($('#rsReason')?.value || '').trim() || 'Khách hàng đổi lịch trên cổng web';
+    const additionalPaidVnd = Math.max(0, Number(rescheduleState.additionalDepositVnd || 0));
+    const paymentMethod = $('#rsPayMethod')?.value || 'TRANSFER';
     const res = await fetch(`/api/v1/bookings/${encodeURIComponent(rescheduleState.booking.id)}/reschedule`, {
       method: 'POST',
       headers: getBookingHeaders(),
@@ -1628,7 +1728,9 @@ async function submitRescheduleBooking() {
         newCourtId: rescheduleState.courtId,
         newBookingDate: rescheduleState.day,
         newSlotStarts,
-        reason
+        reason,
+        additionalPaidVnd,
+        paymentMethod
       })
     });
     const body = await res.json();
@@ -1640,8 +1742,9 @@ async function submitRescheduleBooking() {
     const nb = body.data;
     rescheduleState.submitting = false;
     closeRescheduleModal();
+    const extraLine = additionalPaidVnd > 0 ? `\nĐã đóng bổ sung tiền cọc: ${bookingMoney(additionalPaidVnd)}` : '';
     sbToast(
-      `Mã đơn mới: ${nb.code}\nSân ${nb.courtId} · Ngày ${nb.bookingDate} · Khung: ${(nb.slotStarts || []).join(', ')}`,
+      `Mã đơn mới: ${nb.code}\nSân ${nb.courtId} · Ngày ${nb.bookingDate} · Khung: ${(nb.slotStarts || []).join(', ')}${extraLine}`,
       { type: 'success', title: 'Đổi lịch thi đấu thành công', duration: 6500 }
     );
     await loadMyBookings();
@@ -1651,7 +1754,9 @@ async function submitRescheduleBooking() {
   } finally {
     rescheduleState.submitting = false;
     if (submitBtn) {
-      submitBtn.textContent = 'Xác nhận đổi lịch';
+      submitBtn.textContent = rescheduleState.additionalDepositVnd > 0
+        ? `Đóng thêm ${bookingMoney(rescheduleState.additionalDepositVnd)} & Đổi lịch`
+        : 'Xác nhận đổi lịch';
       submitBtn.disabled = !rescheduleState.selectedSlots.size;
     }
   }

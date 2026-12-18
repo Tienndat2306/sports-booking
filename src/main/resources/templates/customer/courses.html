@@ -16,28 +16,51 @@
   </div>
 
   <div class="mt-5 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-      <div class="inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
-        <button id="courseTabAllBtn" type="button" role="tab" aria-selected="true"
-                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm"
-                onclick="switchCourseTab('all')">Danh sách khóa học</button>
-        <button id="courseTabMineBtn" type="button" role="tab" aria-selected="false"
-                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
-                onclick="switchCourseTab('mine')">Khóa học của tôi</button>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <div id="courseSportFilters" class="flex flex-wrap gap-1.5">
-          <span class="chip on" onclick="filterCoursesSport('ALL', this)">Tất cả môn</span>
-          <span class="chip" onclick="filterCoursesSport('FOOTBALL', this)">Bóng đá</span>
-          <span class="chip" onclick="filterCoursesSport('BADMINTON', this)">Cầu lông</span>
-          <span class="chip" onclick="filterCoursesSport('VOLLEYBALL', this)">Bóng chuyền</span>
+    <!-- Bộ lọc kiểu POS: Tìm kiếm (gồm cả tháng cũ), Chọn tháng (mặc định Tháng này), Tab, Môn & Trình độ -->
+    <div class="card !p-4 space-y-3">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="relative flex-1 min-w-[220px] max-w-md">
+          <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"></i>
+          <input id="courseSearch" class="in !pl-9" placeholder="Tìm tên khóa học, giáo viên, cơ sở… (tự tìm cả tháng cũ)" oninput="applyCourseViewFilters()">
         </div>
-        <select id="courseLevelFilter" class="in !w-auto !py-1.5 !px-3 text-xs font-semibold cursor-pointer" onchange="renderCourses()">
-          <option value="ALL">Mọi trình độ</option>
-          <option value="BEGINNER">Cơ bản</option>
-          <option value="INTERMEDIATE">Trung bình</option>
-          <option value="ADVANCED">Nâng cao</option>
-        </select>
+        <div id="courseMonthControls" class="flex flex-wrap items-center gap-1.5">
+          <div class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+            <button type="button" id="coursePrevMonthBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng trước" aria-label="Tháng trước" onclick="shiftProgramMonth('course', -1)">
+              <i data-lucide="chevron-left" class="h-4 w-4"></i>
+            </button>
+            <input id="courseMonth" type="month" aria-label="Chọn tháng xem khóa học" class="border-x border-slate-100 bg-transparent px-2.5 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer" onchange="onProgramMonthChange('course')">
+            <button type="button" id="courseNextMonthBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng sau" aria-label="Tháng sau" onclick="shiftProgramMonth('course', 1)">
+              <i data-lucide="chevron-right" class="h-4 w-4"></i>
+            </button>
+          </div>
+          <button type="button" id="courseThisMonthBtn" class="btn2 !py-2 !px-3 text-xs" onclick="setProgramMonthCurrent('course')">Tháng này</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 gap-1" role="tablist">
+            <button id="courseTabAllBtn" type="button" role="tab" aria-selected="true"
+                    class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition bg-white text-emerald-700 shadow-sm"
+                    onclick="switchCourseTab('all')">Danh sách khóa học</button>
+            <button id="courseTabMineBtn" type="button" role="tab" aria-selected="false"
+                    class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900"
+                    onclick="switchCourseTab('mine')">Khóa học của tôi</button>
+          </div>
+          <div id="courseSportFilters" class="flex flex-wrap gap-1.5">
+            <span class="chip on" onclick="filterCoursesSport('ALL', this)">Tất cả môn</span>
+            <span class="chip" onclick="filterCoursesSport('FOOTBALL', this)">Bóng đá</span>
+            <span class="chip" onclick="filterCoursesSport('BADMINTON', this)">Cầu lông</span>
+            <span class="chip" onclick="filterCoursesSport('VOLLEYBALL', this)">Bóng chuyền</span>
+          </div>
+          <select id="courseLevelFilter" class="in !w-auto !py-1.5 !px-3 text-xs font-semibold cursor-pointer" onchange="renderCourses()">
+            <option value="ALL">Mọi trình độ</option>
+            <option value="BEGINNER">Cơ bản</option>
+            <option value="INTERMEDIATE">Trung bình</option>
+            <option value="ADVANCED">Nâng cao</option>
+          </select>
+        </div>
+        <div id="courseMonthSummary" class="text-xs font-semibold text-slate-600"></div>
       </div>
     </div>
 

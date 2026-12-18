@@ -55,8 +55,29 @@ public class CommunityApiController {
     }
 
     @PostMapping("/matches/{id}/leave")
-    public ApiResponse<MatchView> leave(@PathVariable String id) {
-        return ApiResponse.ok("Đã cập nhật trạng thái tham gia kèo", community.leaveMatch(id));
+    public ApiResponse<MatchView> leave(@PathVariable String id,
+                                        @RequestBody(required = false) MatchJoinRequest body) {
+        String note = body == null ? null : body.note();
+        MatchView view = community.leaveMatch(id, note);
+        String message = "LEAVE_PENDING".equals(view.myStatus())
+                ? "Đã gửi yêu cầu xin rời kèo, vui lòng chờ chủ kèo xác nhận"
+                : "Đã hủy yêu cầu tham gia kèo";
+        return ApiResponse.ok(message, view);
+    }
+
+    @DeleteMapping("/matches/{id}/leave-request")
+    public ApiResponse<MatchView> cancelLeaveRequest(@PathVariable String id) {
+        return ApiResponse.ok("Đã hủy yêu cầu xin rời kèo", community.cancelLeaveRequest(id));
+    }
+
+    @PostMapping("/matches/{id}/leave-requests/{playerId}/approve")
+    public ApiResponse<MatchView> approveLeave(@PathVariable String id, @PathVariable String playerId) {
+        return ApiResponse.ok("Đã đồng ý cho thành viên rời kèo", community.approveLeaveRequest(id, playerId));
+    }
+
+    @PostMapping("/matches/{id}/leave-requests/{playerId}/reject")
+    public ApiResponse<MatchView> rejectLeave(@PathVariable String id, @PathVariable String playerId) {
+        return ApiResponse.ok("Đã từ chối yêu cầu xin rời kèo", community.rejectLeaveRequest(id, playerId));
     }
 
     @PostMapping("/matches/{id}/close")

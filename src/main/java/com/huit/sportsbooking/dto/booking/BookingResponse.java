@@ -24,6 +24,7 @@ public class BookingResponse {
     private String status;
     private long totalVnd;
     private long depositVnd;
+    private int depositPercent;
     private long paidVnd;
     private long remainingVnd;
     private String note;
@@ -51,6 +52,9 @@ public class BookingResponse {
             res.paidVnd = doc.getPricing().getPaidVnd();
             res.remainingVnd = Math.max(0L, res.totalVnd - res.paidVnd);
         }
+        res.depositPercent = (doc.getPolicySnapshot() != null && doc.getPolicySnapshot().getDepositPercent() > 0)
+                ? doc.getPolicySnapshot().getDepositPercent()
+                : 30;
         res.note = doc.getNote();
         res.createdAt = doc.getCreatedAt();
         res.updatedAt = doc.getUpdatedAt();
@@ -72,6 +76,7 @@ public class BookingResponse {
     public String getStatus() { return status; }
     public long getTotalVnd() { return totalVnd; }
     public long getDepositVnd() { return depositVnd; }
+    public int getDepositPercent() { return depositPercent; }
     public long getPaidVnd() { return paidVnd; }
     public long getRemainingVnd() { return remainingVnd; }
     public String getNote() { return note; }

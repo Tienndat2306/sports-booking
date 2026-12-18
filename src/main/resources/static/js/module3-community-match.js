@@ -17,6 +17,7 @@ let cachedOpenMatches = [];
 let cachedMyMatches = [];
 let activeDetailMatchId = null;
 let pendingJoinMatchId = null;
+let pendingLeaveMatchId = null;
 
 const MATCH_SPORT_LABELS = {
   FOOTBALL5: 'Bóng đá 5 người',
@@ -43,6 +44,9 @@ const ALL_MATCH_SLOTS = Array.from({ length: 32 }, (_, idx) => {
 let preferredMatchDuration = 60; // 60 | 90 | 120 | 150 | 180
 let selectedMatchStartIdx = -1;
 let selectedMatchEndIdx = -1;
+let matchCourtSlotStatusMap = {}; // { 'HH:mm' -> 'FREE'|'BOOKED'|'PLAYING'|'HELD'|'MAINTENANCE'|'EVENT_LOCKED'|'CHILD_BUSY' }
+let matchCourtScheduleLoading = false;
+let matchCourtScheduleRequestId = 0;
 
 function escapeMatchHtml(value) {
   return String(value ?? '')
@@ -129,6 +133,7 @@ function getStatusBadgeHtml(status) {
 function getMyStatusBadgeHtml(myStatus) {
   if (myStatus === 'HOST') return '<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">Chủ kèo</span>';
   if (myStatus === 'JOINED') return '<span class="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">Đã được duyệt</span>';
+  if (myStatus === 'LEAVE_PENDING') return '<span class="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">Đang chờ duyệt rời kèo</span>';
   if (myStatus === 'PENDING') return '<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">Đang chờ chủ kèo duyệt</span>';
   if (myStatus === 'REJECTED') return '<span class="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">Yêu cầu bị từ chối</span>';
   return '';
@@ -217,6 +222,8 @@ function renderMatchCardHtml(m, options = {}) {
   const facName = m.facilityName ? ` · ${m.facilityName}` : '';
   const { maxPlayers, needed, approved, remaining, targetTotal, currentTotal, pct } = getSquadMetrics(m);
   const pendingCount = Math.max(0, Number(m.pendingCount) || 0);
+  const pendingLeaveCount = Math.max(0, Number(m.pendingLeaveCount) || 0);
+  const totalHostPending = pendingCount + pendingLeaveCount;
   const myStatus = m.myStatus || (m.host?.id && m.host.id === localStorage.getItem('sb_user_id') ? 'HOST' : 'NONE');
   const hostName = m.hostContact?.name || m.host?.name || m.host?.id || 'Người chơi';
 
@@ -224,14 +231,21 @@ function renderMatchCardHtml(m, options = {}) {
     ? `Đã có <b class="text-slate-900">${currentTotal}/${targetTotal}</b> người · Còn thiếu <b class="text-emerald-700">${remaining}</b> người (đã duyệt ${approved}/${needed})`
     : `<b class="text-sky-700">Đã đủ ${currentTotal}/${targetTotal} người</b> (đã duyệt ${approved}/${needed})`;
 
-  const pendingHostNotice = myStatus === 'HOST' && pendingCount > 0
+  const hostPendingParts = [];
+  if (pendingCount > 0) hostPendingParts.push(`${pendingCount} yêu cầu tham gia`);
+  if (pendingLeaveCount > 0) hostPendingParts.push(`${pendingLeaveCount} yêu cầu xin rời kèo`);
+  const pendingHostNotice = myStatus === 'HOST' && totalHostPending > 0
     ? `<div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-         <span class="font-semibold">Có ${pendingCount} yêu cầu đang chờ bạn duyệt</span>
+         <span class="font-semibold">Có ${hostPendingParts.join(' · ')} đang chờ bạn duyệt</span>
          <button type="button" class="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700" onclick="openMatchDetail('${escapeMatchHtml(m.id)}')">Xem &amp; duyệt ngay</button>
        </div>`
-    : '';
+    : (myStatus === 'LEAVE_PENDING'
+      ? `<div class="mt-2.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs text-rose-800">
+           Yêu cầu xin rời kèo của bạn đang chờ <b>${escapeMatchHtml(hostName)}</b> xác nhận cho phép. Bạn vẫn đang nằm trong danh sách thành viên cho đến khi chủ kèo đồng ý.
+         </div>`
+      : '');
 
-  const contactStrip = showContactStrip && myStatus === 'JOINED' && m.hostContact?.unlocked
+  const contactStrip = showContactStrip && (myStatus === 'JOINED' || myStatus === 'LEAVE_PENDING') && m.hostContact?.unlocked
     ? `<div class="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950 space-y-1">
          <div class="font-bold text-emerald-800">Thông tin liên hệ chủ kèo (${escapeMatchHtml(hostName)})</div>
          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -246,13 +260,15 @@ function renderMatchCardHtml(m, options = {}) {
   const actions = [];
   actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs" onclick="openMatchDetail('${escapeMatchHtml(m.id)}')">Xem chi tiết</button>`);
   if (myStatus === 'HOST') {
-    if (pendingCount > 0) {
-      actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openMatchDetail('${escapeMatchHtml(m.id)}')">Duyệt yêu cầu (${pendingCount})</button>`);
+    if (totalHostPending > 0) {
+      actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openMatchDetail('${escapeMatchHtml(m.id)}')">Duyệt yêu cầu (${totalHostPending})</button>`);
     }
   } else if (myStatus === 'PENDING') {
     actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-rose-600" onclick="leaveMatchApi('${escapeMatchHtml(m.id)}', true)">Hủy yêu cầu</button>`);
-  } else if (myStatus === 'JOINED') {
-    actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-rose-600" onclick="leaveMatchApi('${escapeMatchHtml(m.id)}', false)">Rời kèo</button>`);
+  } else if (myStatus === 'JOINED' && m.status !== 'CLOSED') {
+    actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-rose-600" onclick="openLeaveMatchModal('${escapeMatchHtml(m.id)}')">Xin rời kèo</button>`);
+  } else if (myStatus === 'LEAVE_PENDING') {
+    actions.push(`<button type="button" class="btn2 !py-1.5 !px-3 text-xs !text-amber-700" onclick="cancelLeaveMatchRequestApi('${escapeMatchHtml(m.id)}')">Hủy xin rời kèo</button>`);
   } else if (m.status === 'OPEN' && remaining > 0) {
     actions.push(`<button type="button" class="btn !py-1.5 !px-3 text-xs" onclick="openJoinMatchModal('${escapeMatchHtml(m.id)}')">Xin tham gia</button>`);
   }
@@ -328,7 +344,7 @@ function updateMyMatchesBadge(list) {
   if (!badge) return;
   const totalPendingForHost = (list || [])
     .filter(m => m.myStatus === 'HOST')
-    .reduce((sum, m) => sum + (Number(m.pendingCount) || 0), 0);
+    .reduce((sum, m) => sum + (Number(m.pendingCount) || 0) + (Number(m.pendingLeaveCount) || 0), 0);
   if (totalPendingForHost > 0) {
     badge.textContent = String(totalPendingForHost);
     badge.classList.remove('hidden');
@@ -342,7 +358,8 @@ function renderMyMatchesList() {
   if (!el) return;
   const filtered = cachedMyMatches.filter(m => {
     if (currentMyMatchFilter === 'ALL') return true;
-    if (currentMyMatchFilter === 'PENDING') return m.myStatus === 'PENDING' || m.myStatus === 'REJECTED';
+    if (currentMyMatchFilter === 'JOINED') return m.myStatus === 'JOINED' || m.myStatus === 'LEAVE_PENDING';
+    if (currentMyMatchFilter === 'PENDING') return m.myStatus === 'PENDING' || m.myStatus === 'REJECTED' || m.myStatus === 'LEAVE_PENDING';
     return m.myStatus === currentMyMatchFilter;
   });
   if (!filtered.length) {
@@ -541,9 +558,39 @@ function renderMatchDetailModal(m) {
        </div>`
     : '';
 
+  const pendingLeaveList = Array.isArray(m.pendingLeaveRequests) ? m.pendingLeaveRequests : [];
+  const pendingLeaveIds = new Set(pendingLeaveList.map(r => r.playerId));
+  const pendingLeaveSection = myStatus === 'HOST' && pendingLeaveList.length > 0
+    ? `<div class="rounded-2xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-2.5">
+         <div class="flex items-center justify-between gap-2">
+           <span class="font-bold text-rose-950">Yêu cầu xin rời kèo chờ bạn duyệt (${pendingLeaveList.length})</span>
+           <span class="text-[11px] text-rose-700">Chỉ giải phóng chỗ khi bạn cho phép</span>
+         </div>
+         <div class="space-y-2">${pendingLeaveList.map(req => `
+           <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/80 bg-white p-2.5">
+             <div class="min-w-0 text-xs">
+               <div class="font-bold text-slate-900">${escapeMatchHtml(req.name || req.playerId)}${req.skillLevel ? ` <span class="font-semibold text-emerald-700">· Trình độ ${req.skillLevel}/5</span>` : ''}</div>
+               ${req.note ? `<div class="mt-0.5 text-slate-600">Lý do: “${escapeMatchHtml(req.note)}”</div>` : '<div class="mt-0.5 text-slate-400">Không có lý do kèm theo</div>'}
+               ${req.phone ? `<div class="mt-0.5 text-slate-500">SĐT: ${escapeMatchHtml(req.phone)}</div>` : ''}
+             </div>
+             <div class="flex items-center gap-1.5">
+               <button type="button" class="btn !py-1 !px-2.5 text-xs !bg-rose-600 hover:!bg-rose-700" onclick="approveLeaveRequestApi('${escapeMatchHtml(m.id)}', '${escapeMatchHtml(req.playerId)}')">Cho phép rời</button>
+               <button type="button" class="btn2 !py-1 !px-2.5 text-xs" onclick="rejectLeaveRequestApi('${escapeMatchHtml(m.id)}', '${escapeMatchHtml(req.playerId)}')">Từ chối</button>
+             </div>
+           </div>`).join('')}</div>
+       </div>`
+    : '';
+
+  const leavePendingBanner = myStatus === 'LEAVE_PENDING'
+    ? `<div class="rounded-2xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-900 space-y-1">
+         <div class="font-bold">Yêu cầu xin rời kèo đang chờ chủ kèo xác nhận</div>
+         <div>Chủ kèo <b>${escapeMatchHtml(hostContact.name || 'Chủ kèo')}</b> cần đồng ý cho phép trước khi bạn được rời khỏi danh sách thành viên. Bạn có thể liên hệ trực tiếp với chủ kèo hoặc bấm <b>Hủy xin rời kèo</b> nếu đổi ý.</div>
+       </div>`
+    : '';
+
   const companions = Array.isArray(m.existingMembers) ? m.existingMembers : [];
   const meId = localStorage.getItem('sb_user_id') || '';
-  const canRateMembers = myStatus === 'HOST' || myStatus === 'JOINED';
+  const canRateMembers = myStatus === 'HOST' || myStatus === 'JOINED' || myStatus === 'LEAVE_PENDING';
   const participantsHtml = `
     <div class="space-y-2">
       <div class="font-bold text-slate-800">Thành viên trong kèo (${(m.participants || []).length + companions.length})</div>
@@ -551,7 +598,7 @@ function renderMatchDetailModal(m) {
         ${(m.participants || []).map(p => `
           <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
             <div class="min-w-0">
-              <div class="font-bold text-slate-900 truncate">${escapeMatchHtml(p.name || p.playerId)} ${p.host ? '<span class="text-emerald-700">(Chủ kèo)</span>' : '<span class="text-sky-700">(Đã duyệt)</span>'}</div>
+              <div class="font-bold text-slate-900 truncate">${escapeMatchHtml(p.name || p.playerId)} ${p.host ? '<span class="text-emerald-700">(Chủ kèo)</span>' : (pendingLeaveIds.has(p.playerId) ? '<span class="text-rose-600">(Đang xin rời)</span>' : '<span class="text-sky-700">(Đã duyệt)</span>')}</div>
               <div class="text-slate-500">${p.skillLevel ? `Trình độ ${p.skillLevel}/5` : 'Thành viên'}${p.phone ? ` · ${escapeMatchHtml(p.phone)}` : ''}</div>
             </div>
             ${canRateMembers && p.playerId && p.playerId !== meId ? `<button type="button" class="btn2 !py-1 !px-2 text-[11px] shrink-0" onclick="rateMatchParticipantPrompt('${escapeMatchHtml(m.id)}', '${escapeMatchHtml(p.playerId)}', '${escapeMatchHtml(p.name || p.playerId)}')">★ Uy tín</button>` : ''}
@@ -585,7 +632,9 @@ function renderMatchDetailModal(m) {
         </div>
       </div>
 
+      ${leavePendingBanner}
       ${contactHtml}
+      ${pendingLeaveSection}
       ${pendingSection}
       ${participantsHtml}`;
   }
@@ -595,8 +644,10 @@ function renderMatchDetailModal(m) {
     footerActions.push(`<button type="button" class="btn2 !text-rose-600" onclick="closeMatchApi('${escapeMatchHtml(m.id)}')">Đóng kèo</button>`);
   } else if (myStatus === 'PENDING') {
     footerActions.push(`<button type="button" class="btn2 !text-rose-600" onclick="leaveMatchApi('${escapeMatchHtml(m.id)}', true)">Hủy yêu cầu</button>`);
-  } else if (myStatus === 'JOINED') {
-    footerActions.push(`<button type="button" class="btn2 !text-rose-600" onclick="leaveMatchApi('${escapeMatchHtml(m.id)}', false)">Rời kèo</button>`);
+  } else if (myStatus === 'JOINED' && m.status !== 'CLOSED') {
+    footerActions.push(`<button type="button" class="btn2 !text-rose-600" onclick="openLeaveMatchModal('${escapeMatchHtml(m.id)}')">Xin rời kèo</button>`);
+  } else if (myStatus === 'LEAVE_PENDING') {
+    footerActions.push(`<button type="button" class="btn2 !text-amber-700" onclick="cancelLeaveMatchRequestApi('${escapeMatchHtml(m.id)}')">Hủy xin rời kèo</button>`);
   } else if (m.status === 'OPEN' && remaining > 0) {
     footerActions.push(`<button type="button" class="btn" onclick="closeModal('matchDetailModal'); openJoinMatchModal('${escapeMatchHtml(m.id)}')">Xin tham gia kèo</button>`);
   }
@@ -642,13 +693,146 @@ async function rejectMatchRequestApi(matchId, playerId) {
   }
 }
 
-async function leaveMatchApi(matchId, isPending) {
+function openLeaveMatchModal(id) {
+  if (!localStorage.getItem('sb_token')) {
+    sbToast('Vui lòng đăng nhập để gửi yêu cầu rời kèo.', { type: 'warning', title: 'Cần đăng nhập' });
+    return;
+  }
+  const match = findCachedMatch(id);
+  pendingLeaveMatchId = id;
+  if ($('#leaveMatchTitle')) $('#leaveMatchTitle').textContent = match?.title || 'Gửi yêu cầu xin rời kèo';
+  if ($('#leaveMatchMeta')) {
+    if (match) {
+      const time = formatMatchTimeRange(match.startAt, match.endAt, match.durationMinutes);
+      const court = match.court?.name || match.court?.id || '';
+      $('#leaveMatchMeta').innerHTML = `
+        <div><b>${escapeMatchHtml(formatMatchSport(match.sportCode))}</b> · ${escapeMatchHtml(court)}</div>
+        <div>Thời gian: <b>${escapeMatchHtml(time)}</b></div>
+        <div>Chủ kèo cần xác nhận: <b>${escapeMatchHtml(match.hostContact?.name || match.host?.name || 'Chủ kèo')}</b></div>`;
+    } else {
+      $('#leaveMatchMeta').textContent = 'Gửi yêu cầu xin rời kèo để chủ kèo xem xét và đồng ý.';
+    }
+  }
+  if ($('#leaveMatchNote')) $('#leaveMatchNote').value = '';
+  if ($('#leaveMatchSubmit')) $('#leaveMatchSubmit').disabled = false;
+  openModal('leaveMatchModal');
+}
+
+async function submitLeaveMatchRequest() {
+  if (!pendingLeaveMatchId) return;
+  const btn = $('#leaveMatchSubmit');
+  if (btn) btn.disabled = true;
+  const note = $('#leaveMatchNote')?.value?.trim() || '';
+  try {
+    const res = await fetch(`/api/v1/matches/${encodeURIComponent(pendingLeaveMatchId)}/leave`, {
+      method: 'POST',
+      headers: getCommunityHeaders(true),
+      body: JSON.stringify({ note })
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể gửi yêu cầu xin rời kèo lúc này.', { type: 'error', title: 'Gửi yêu cầu thất bại' });
+      return;
+    }
+    closeModal('leaveMatchModal');
+    sbToast(body.message || 'Đã gửi yêu cầu xin rời kèo, vui lòng chờ chủ kèo xác nhận.', {
+      type: 'info',
+      title: 'Đã gửi yêu cầu rời kèo'
+    });
+    if ($('#matchDetailModal') && !$('#matchDetailModal').classList.contains('hidden')) {
+      renderMatchDetailModal(body.data);
+    }
+    refreshMatchViews();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function cancelLeaveMatchRequestApi(matchId) {
   const ok = await sbConfirm({
-    title: isPending ? 'Hủy yêu cầu tham gia kèo?' : 'Xác nhận rời khỏi kèo?',
-    message: isPending
-      ? 'Yêu cầu xin tham gia của bạn sẽ được rút lại khỏi danh sách chờ duyệt của chủ kèo.'
-      : 'Bạn sẽ rời khỏi danh sách thành viên và vị trí của bạn sẽ được mở lại cho người chơi khác.',
-    confirmText: isPending ? 'Hủy yêu cầu' : 'Rời kèo',
+    title: 'Hủy yêu cầu xin rời kèo?',
+    message: 'Bạn sẽ tiếp tục giữ nguyên suất đã được duyệt trong kèo này.',
+    confirmText: 'Hủy xin rời kèo',
+    cancelText: 'Đóng'
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/api/v1/matches/${encodeURIComponent(matchId)}/leave-request`, {
+      method: 'DELETE',
+      headers: getCommunityHeaders()
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể hủy yêu cầu xin rời kèo.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã hủy yêu cầu xin rời kèo. Bạn vẫn tiếp tục tham gia kèo này.', { type: 'success' });
+    if ($('#matchDetailModal') && !$('#matchDetailModal').classList.contains('hidden')) {
+      renderMatchDetailModal(body.data);
+    }
+    refreshMatchViews();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
+}
+
+async function approveLeaveRequestApi(matchId, playerId) {
+  const ok = await sbConfirm({
+    title: 'Cho phép thành viên này rời kèo?',
+    message: 'Thành viên sẽ được gỡ khỏi danh sách và vị trí của họ sẽ tự động mở lại cho người chơi khác.',
+    confirmText: 'Cho phép rời',
+    cancelText: 'Quay lại',
+    danger: true
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch(`/api/v1/matches/${encodeURIComponent(matchId)}/leave-requests/${encodeURIComponent(playerId)}/approve`, {
+      method: 'POST',
+      headers: getCommunityHeaders()
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể duyệt yêu cầu rời kèo.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã đồng ý cho thành viên rời kèo. Sĩ số và vị trí trống đã được cập nhật.', { type: 'success', title: 'Đã duyệt rời kèo' });
+    renderMatchDetailModal(body.data);
+    refreshMatchViews();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
+}
+
+async function rejectLeaveRequestApi(matchId, playerId) {
+  try {
+    const res = await fetch(`/api/v1/matches/${encodeURIComponent(matchId)}/leave-requests/${encodeURIComponent(playerId)}/reject`, {
+      method: 'POST',
+      headers: getCommunityHeaders()
+    });
+    const body = await res.json();
+    if (!res.ok || !body.success) {
+      sbToast(body.message || 'Không thể từ chối yêu cầu rời kèo.', { type: 'error' });
+      return;
+    }
+    sbToast('Đã từ chối yêu cầu rời kèo. Thành viên vẫn được giữ trong danh sách.', { type: 'info', title: 'Đã cập nhật' });
+    renderMatchDetailModal(body.data);
+    refreshMatchViews();
+  } catch (err) {
+    sbToast('Không kết nối được máy chủ. Vui lòng thử lại.', { type: 'error' });
+  }
+}
+
+async function leaveMatchApi(matchId, isPending) {
+  if (!isPending) {
+    openLeaveMatchModal(matchId);
+    return;
+  }
+  const ok = await sbConfirm({
+    title: 'Hủy yêu cầu tham gia kèo?',
+    message: 'Yêu cầu xin tham gia của bạn sẽ được rút lại khỏi danh sách chờ duyệt của chủ kèo.',
+    confirmText: 'Hủy yêu cầu',
     cancelText: 'Giữ lại',
     danger: true
   });
@@ -663,7 +847,7 @@ async function leaveMatchApi(matchId, isPending) {
       sbToast(body.message || 'Không thể cập nhật trạng thái tham gia.', { type: 'error' });
       return;
     }
-    sbToast(isPending ? 'Đã hủy yêu cầu tham gia kèo.' : 'Bạn đã rời kèo thành công.', { type: 'success' });
+    sbToast('Đã hủy yêu cầu tham gia kèo.', { type: 'success' });
     if ($('#matchDetailModal') && !$('#matchDetailModal').classList.contains('hidden')) {
       renderMatchDetailModal(body.data);
     }
@@ -858,7 +1042,10 @@ function selectMatchSport(sportCode) {
 }
 
 function onMatchCourtChange() {
+  selectedMatchStartIdx = -1;
+  selectedMatchEndIdx = -1;
   syncMatchSquadUI('court');
+  if (!currentMatchBooking) loadMatchCourtSchedule();
 }
 
 function updateMatchCourts() {
@@ -873,6 +1060,7 @@ function updateMatchCourts() {
   if (!courtsList.length) {
     const fallback = {
       FOOTBALL5: [{ id: 'FAC01-FB-01', name: 'Sân bóng đá 1' }, { id: 'FAC01-FB-02', name: 'Sân bóng đá 2' }],
+      FOOTBALL7: [{ id: 'FAC01-FB7-01', name: 'Sân 7 người Tân Phú (Ghép Sân 1–2–3)' }],
       BADMINTON: [{ id: 'FAC01-BM-01', name: 'Sân cầu lông 1' }, { id: 'FAC01-BM-02', name: 'Sân cầu lông 2' }],
       VOLLEYBALL: [{ id: 'FAC01-VB-01', name: 'Sân bóng chuyền 1' }]
     }[sport] || [];
@@ -890,7 +1078,10 @@ function updateMatchCourts() {
       select.append(option);
     });
   }
+  selectedMatchStartIdx = -1;
+  selectedMatchEndIdx = -1;
   updateMatchFormSummary();
+  loadMatchCourtSchedule();
 }
 
 function renderMatchDatePills() {
@@ -956,26 +1147,88 @@ function syncMatchDurationButtons() {
   });
 }
 
-function selectMatchDurationPreset(minutes) {
+function getMatchSlotCourtStatus(hhmm) {
+  return String(matchCourtSlotStatusMap[hhmm] || 'FREE').toUpperCase();
+}
+
+function isMatchSlotAvailable(isoDate, idx) {
+  if (!isoDate || idx < 0 || idx >= ALL_MATCH_SLOTS.length) return false;
+  const hhmm = ALL_MATCH_SLOTS[idx];
+  if (!isMatchSlotInFuture(isoDate, hhmm)) return false;
+  return getMatchSlotCourtStatus(hhmm) === 'FREE';
+}
+
+function buildContiguousMatchRangeFrom(isoDate, startIdx, desiredSlots) {
+  if (!isMatchSlotAvailable(isoDate, startIdx)) return null;
+  let end = startIdx;
+  const maxEnd = Math.min(ALL_MATCH_SLOTS.length - 1, startIdx + Math.max(2, desiredSlots) - 1);
+  while (end + 1 <= maxEnd && isMatchSlotAvailable(isoDate, end + 1)) {
+    end++;
+  }
+  if (end - startIdx + 1 < 2) return null;
+  return { start: startIdx, end };
+}
+
+async function loadMatchCourtSchedule() {
   if (currentMatchBooking) return;
-  preferredMatchDuration = Math.max(30, Math.min(360, Number(minutes) || 60));
+  const courtId = $('#mCourt')?.value;
   const date = $('#mDate')?.value;
-  const slotCount = Math.max(1, Math.round(preferredMatchDuration / 30));
-  if (selectedMatchStartIdx >= 0 && date && isMatchSlotInFuture(date, ALL_MATCH_SLOTS[selectedMatchStartIdx])) {
-    let start = selectedMatchStartIdx;
-    let end = start + slotCount - 1;
-    if (end >= ALL_MATCH_SLOTS.length) {
-      end = ALL_MATCH_SLOTS.length - 1;
-      start = Math.max(0, end - slotCount + 1);
-      while (start < end && !isMatchSlotInFuture(date, ALL_MATCH_SLOTS[start])) {
-        start++;
+  const container = $('#mTimeSlots');
+  if (!courtId || !date || !container) return;
+
+  const reqId = ++matchCourtScheduleRequestId;
+  matchCourtScheduleLoading = true;
+  matchCourtSlotStatusMap = {};
+  container.innerHTML = '<div class="col-span-full py-5 text-center text-xs text-slate-500">Đang tải lịch trống của sân…</div>';
+
+  try {
+    const res = await fetch(
+      `/api/v1/courts/${encodeURIComponent(courtId)}/schedule?day=${encodeURIComponent(date)}`,
+      { headers: getCommunityHeaders(), cache: 'no-store' }
+    );
+    if (reqId !== matchCourtScheduleRequestId) return;
+    const body = await res.json();
+    if (res.ok && body.success && Array.isArray(body.data?.slots)) {
+      const map = {};
+      body.data.slots.forEach(s => {
+        if (s && s.slotStart) map[s.slotStart] = String(s.status || 'FREE').toUpperCase();
+      });
+      matchCourtSlotStatusMap = map;
+    }
+  } catch {
+    // Giữ trạng thái mặc định nếu lỗi mạng tạm thời
+  } finally {
+    if (reqId !== matchCourtScheduleRequestId) return;
+    matchCourtScheduleLoading = false;
+    // Kiểm tra lại vùng đang chọn xem có ô nào không còn trống không
+    if (selectedMatchStartIdx >= 0 && selectedMatchEndIdx >= selectedMatchStartIdx) {
+      let allFree = true;
+      for (let i = selectedMatchStartIdx; i <= selectedMatchEndIdx; i++) {
+        if (!isMatchSlotAvailable(date, i)) { allFree = false; break; }
+      }
+      if (!allFree) {
+        selectedMatchStartIdx = -1;
+        selectedMatchEndIdx = -1;
       }
     }
-    selectedMatchStartIdx = start;
-    selectedMatchEndIdx = end;
-  } else if (date) {
-    ensureValidRangeForDate(date);
-    return;
+    syncMatchTimeInputsAndGrid();
+  }
+}
+
+function selectMatchDurationPreset(minutes) {
+  if (currentMatchBooking) return;
+  preferredMatchDuration = Math.max(60, Math.min(360, Number(minutes) || 60));
+  const date = $('#mDate')?.value;
+  const slotCount = Math.max(2, Math.round(preferredMatchDuration / 30));
+  if (selectedMatchStartIdx >= 0 && date && isMatchSlotAvailable(date, selectedMatchStartIdx)) {
+    const built = buildContiguousMatchRangeFrom(date, selectedMatchStartIdx, slotCount);
+    if (built) {
+      selectedMatchStartIdx = built.start;
+      selectedMatchEndIdx = built.end;
+      if ((built.end - built.start + 1) < slotCount) {
+        sbToast('Khung giờ tiếp theo đã có người đặt hoặc quá 22:00, đã chọn tối đa khoảng trống liên tiếp.', { type: 'info' });
+      }
+    }
   }
   syncMatchTimeInputsAndGrid();
 }
@@ -990,25 +1243,62 @@ function clearMatchSlotRange() {
 function clickMatchTimeSlot(idx) {
   if (currentMatchBooking) return;
   const date = $('#mDate')?.value;
-  if (!date || !isMatchSlotInFuture(date, ALL_MATCH_SLOTS[idx])) return;
+  if (!date || !isMatchSlotAvailable(date, idx)) return;
 
-  const defaultSlotCount = Math.max(1, Math.round(preferredMatchDuration / 30));
-  if (selectedMatchStartIdx < 0 || idx < selectedMatchStartIdx) {
-    selectedMatchStartIdx = idx;
-    selectedMatchEndIdx = Math.min(ALL_MATCH_SLOTS.length - 1, idx + defaultSlotCount - 1);
-  } else if (idx > selectedMatchEndIdx) {
-    if (idx - selectedMatchStartIdx + 1 > 12) {
-      selectedMatchEndIdx = selectedMatchStartIdx + 11;
-      sbToast('Thời lượng tối đa cho mỗi kèo là 6 giờ (đã chọn tới giới hạn 6 giờ).', { type: 'warning' });
-    } else {
-      selectedMatchEndIdx = idx;
+  const defaultSlotCount = Math.max(2, Math.round(preferredMatchDuration / 30));
+
+  // Chưa chọn gì -> bắt đầu khoảng mới tại idx theo thời lượng đang chọn (tối thiểu 60p)
+  if (selectedMatchStartIdx < 0) {
+    const built = buildContiguousMatchRangeFrom(date, idx, defaultSlotCount);
+    if (!built) {
+      sbToast('Thời lượng tối thiểu là 60 phút (cần ít nhất 2 khung 30 phút trống liên tiếp).', { type: 'warning' });
+      return;
     }
-  } else if (idx === selectedMatchStartIdx && idx === selectedMatchEndIdx) {
+    selectedMatchStartIdx = built.start;
+    selectedMatchEndIdx = built.end;
+    syncMatchTimeInputsAndGrid();
+    return;
+  }
+
+  // Bấm vào ô đầu -> bỏ chọn nhanh để chọn giờ khác
+  if (idx === selectedMatchStartIdx) {
     selectedMatchStartIdx = -1;
     selectedMatchEndIdx = -1;
-  } else {
-    selectedMatchEndIdx = idx;
+    syncMatchTimeInputsAndGrid();
+    return;
   }
+
+  // Bấm vào ô cuối -> giảm 30p (nếu còn >= 60p) hoặc bỏ chọn
+  if (idx === selectedMatchEndIdx) {
+    if (selectedMatchEndIdx - selectedMatchStartIdx + 1 > 2) {
+      selectedMatchEndIdx -= 1;
+    } else {
+      selectedMatchStartIdx = -1;
+      selectedMatchEndIdx = -1;
+    }
+    syncMatchTimeInputsAndGrid();
+    return;
+  }
+
+  // Bấm ô liền sau ô cuối -> nối dài thêm 30p (tối đa 6 giờ = 12 khung)
+  if (idx === selectedMatchEndIdx + 1) {
+    if (idx - selectedMatchStartIdx + 1 > 12) {
+      sbToast('Thời lượng tối đa cho mỗi kèo là 6 giờ.', { type: 'warning' });
+      return;
+    }
+    selectedMatchEndIdx = idx;
+    syncMatchTimeInputsAndGrid();
+    return;
+  }
+
+  // Bấm ô bất kỳ khác (trước start, sau end + 1, hoặc chọn lại mốc mới) -> chuyển sang mốc bắt đầu mới ngay lập tức!
+  const built = buildContiguousMatchRangeFrom(date, idx, defaultSlotCount);
+  if (!built) {
+    sbToast('Thời lượng tối thiểu là 60 phút (cần ít nhất 2 khung 30 phút trống liên tiếp).', { type: 'warning' });
+    return;
+  }
+  selectedMatchStartIdx = built.start;
+  selectedMatchEndIdx = built.end;
   syncMatchTimeInputsAndGrid();
 }
 
@@ -1041,50 +1331,61 @@ function syncMatchTimeInputsAndGrid() {
 
 function renderMatchTimeSlots() {
   const container = $('#mTimeSlots');
-  if (!container) return;
+  if (!container || matchCourtScheduleLoading) return;
   const date = $('#mDate')?.value;
   container.innerHTML = ALL_MATCH_SLOTS.map((t, idx) => {
-    const valid = isMatchSlotInFuture(date, t);
-    const inRange = valid && selectedMatchStartIdx >= 0 && idx >= selectedMatchStartIdx && idx <= selectedMatchEndIdx;
+    const inFuture = isMatchSlotInFuture(date, t);
+    const st = getMatchSlotCourtStatus(t);
+    const avail = inFuture && st === 'FREE';
+    const inRange = avail && selectedMatchStartIdx >= 0 && idx >= selectedMatchStartIdx && idx <= selectedMatchEndIdx;
     const isEdge = inRange && (idx === selectedMatchStartIdx || idx === selectedMatchEndIdx);
+
+    let subLabel = 'Trống';
+    let cls = 'border-slate-200 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50 cursor-pointer';
+    if (!inFuture) {
+      subLabel = 'Hết hạn';
+      cls = 'border-slate-200 bg-slate-100 text-slate-400 line-through cursor-not-allowed';
+    } else if (st === 'PLAYING') {
+      subLabel = 'Đang chơi';
+      cls = 'border-sky-300 bg-sky-100/80 text-sky-800 cursor-not-allowed';
+    } else if (st === 'BOOKED') {
+      subLabel = 'Đã đặt';
+      cls = 'border-rose-200 bg-rose-50 text-rose-600 cursor-not-allowed';
+    } else if (st === 'CHILD_BUSY') {
+      subLabel = 'Bận';
+      cls = 'border-orange-200 bg-orange-50 text-orange-700 cursor-not-allowed';
+    } else if (st === 'HELD') {
+      subLabel = 'Đang giữ';
+      cls = 'border-amber-300 bg-amber-50 text-amber-700 cursor-not-allowed';
+    } else if (st === 'MAINTENANCE') {
+      subLabel = 'Bảo trì';
+      cls = 'border-slate-200 bg-slate-100 text-slate-400 line-through cursor-not-allowed';
+    } else if (st === 'EVENT_LOCKED') {
+      subLabel = 'Sự kiện';
+      cls = 'border-indigo-200 bg-indigo-50 text-indigo-700 cursor-not-allowed';
+    } else if (isEdge) {
+      subLabel = 'Đã chọn';
+      cls = 'border-emerald-700 bg-emerald-600 text-white shadow-sm cursor-pointer';
+    } else if (inRange) {
+      subLabel = 'Đã chọn';
+      cls = 'border-emerald-500 bg-emerald-500 text-white cursor-pointer';
+    }
+
     return `
-      <button type="button" ${!valid ? 'disabled' : ''}
+      <button type="button" ${!avail ? 'disabled' : ''}
               onclick="clickMatchTimeSlot(${idx})"
-              class="rounded-xl border py-1.5 text-xs font-bold tabular-nums transition ${
-                isEdge
-                  ? 'border-emerald-700 bg-emerald-600 text-white shadow-sm'
-                  : inRange
-                    ? 'border-emerald-500 bg-emerald-500 text-white'
-                    : !valid
-                      ? 'border-slate-200 bg-slate-100 text-slate-400 line-through cursor-not-allowed'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50'
-              }">${t}</button>`;
+              class="rounded-xl border py-1.5 px-1 text-center transition ${cls}">
+        <div class="text-xs font-bold tabular-nums leading-tight">${t}</div>
+        <div class="text-[10px] font-semibold leading-tight mt-0.5 ${inRange ? 'text-emerald-100' : 'opacity-80'}">${subLabel}</div>
+      </button>`;
   }).join('');
 }
 
 function ensureValidRangeForDate(isoDate) {
-  const slotCount = Math.max(1, Math.round(preferredMatchDuration / 30));
-  if (selectedMatchStartIdx >= 0 && selectedMatchEndIdx >= selectedMatchStartIdx
-      && isMatchSlotInFuture(isoDate, ALL_MATCH_SLOTS[selectedMatchStartIdx])) {
-    syncMatchTimeInputsAndGrid();
-    return;
-  }
-  // Ưu tiên 19:00 nếu còn trống tương lai, nếu không lấy khung hợp lệ đầu tiên trong ngày
-  const preferred19Idx = ALL_MATCH_SLOTS.indexOf('19:00');
-  let startIdx = -1;
-  if (preferred19Idx >= 0 && isMatchSlotInFuture(isoDate, '19:00')) {
-    startIdx = preferred19Idx;
-  } else {
-    startIdx = ALL_MATCH_SLOTS.findIndex(t => isMatchSlotInFuture(isoDate, t));
-  }
-  if (startIdx >= 0) {
-    selectedMatchStartIdx = startIdx;
-    selectedMatchEndIdx = Math.min(ALL_MATCH_SLOTS.length - 1, startIdx + slotCount - 1);
-  } else {
-    selectedMatchStartIdx = -1;
-    selectedMatchEndIdx = -1;
-  }
+  selectedMatchStartIdx = -1;
+  selectedMatchEndIdx = -1;
   syncMatchTimeInputsAndGrid();
+  loadMatchCourtSchedule();
 }
 
 function adjustMatchExisting(delta) {
@@ -1370,6 +1671,7 @@ window.addEventListener('sb-session-expired', () => {
   if ($('#mSubmit')) $('#mSubmit').disabled = true;
   closeModal('createMatchModal');
   closeModal('joinMatchModal');
+  closeModal('leaveMatchModal');
   closeModal('matchDetailModal');
 });
 

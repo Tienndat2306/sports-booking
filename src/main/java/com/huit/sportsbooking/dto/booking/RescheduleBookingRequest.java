@@ -12,6 +12,9 @@ public class RescheduleBookingRequest {
     private LocalDate newBookingDate;
     private List<String> newSlotStarts;
     private String reason;
+    private Long additionalPaidVnd;     // Tiền cọc đóng thêm khi đổi sang khung giờ có giá cao hơn
+    private String paymentMethod;       // TRANSFER | EWALLET | CASH
+    private String paymentRef;
 
     public String getNewCourtId() { return newCourtId; }
     public void setNewCourtId(String newCourtId) { this.newCourtId = newCourtId; }
@@ -21,4 +24,10 @@ public class RescheduleBookingRequest {
     public void setNewSlotStarts(List<String> newSlotStarts) { this.newSlotStarts = newSlotStarts; }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+    public Long getAdditionalPaidVnd() { return additionalPaidVnd; }
+    public void setAdditionalPaidVnd(Long additionalPaidVnd) { this.additionalPaidVnd = additionalPaidVnd; }
+    public String getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+    public String getPaymentRef() { return paymentRef; }
+    public void setPaymentRef(String paymentRef) { this.paymentRef = paymentRef; }
 }

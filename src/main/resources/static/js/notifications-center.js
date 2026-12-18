@@ -38,8 +38,9 @@
     if (t.includes('COURSE')) return { label: 'Khóa học', cls: 'bg-sky-100 text-sky-800', target: 'courses' };
     if (t.includes('FRIEND') || t.includes('FOLLOWER')) return { label: 'Bạn bè', cls: 'bg-purple-100 text-purple-800', target: 'match-social' };
     if (t.includes('MATCH') || t.includes('FOLLOWING_NEW_MATCH')) return { label: 'Ghép kèo', cls: 'bg-emerald-100 text-emerald-800', target: 'match' };
-    if (t.includes('MAINTENANCE')) return { label: 'Bảo trì', cls: 'bg-rose-100 text-rose-800', target: 'my' };
-    return { label: 'Đặt sân', cls: 'bg-slate-100 text-slate-700', target: 'my' };
+    if (t.includes('WAITLIST')) return { label: 'Hàng đợi', cls: 'bg-teal-100 text-teal-800', target: 'schedule' };
+    if (t.includes('MAINTENANCE')) return { label: 'Bảo trì', cls: 'bg-rose-100 text-rose-800', target: 'bookings' };
+    return { label: 'Đặt sân', cls: 'bg-slate-100 text-slate-700', target: 'bookings' };
   }
 
   function ensureModalDom() {
@@ -172,14 +173,27 @@
     closeNotificationInbox();
     const isAdminPage = location.pathname.startsWith('/admin');
     if (isAdminPage) {
-      if ((target === 'tournaments' || target === 'courses') && typeof go === 'function') go('programs');
+      if ((target === 'tournaments' || target === 'courses') && typeof go === 'function') {
+        go('programs');
+      } else if ((target === 'bookings' || target === 'schedule') && typeof go === 'function') {
+        go('staff');
+        if (typeof loadStaffBookings === 'function') loadStaffBookings();
+      } else if (target === 'match' || target === 'match-social') {
+        location.href = '/#match';
+      }
       return;
     }
     if (target === 'match-social' && typeof go === 'function') {
       go('match');
       if (typeof switchMatchTab === 'function') switchMatchTab('social');
     } else if (target && typeof go === 'function') {
-      go(target);
+      const normalized = target === 'my' ? 'bookings' : target;
+      go(normalized);
+      if (normalized === 'bookings' && typeof loadMyBookings === 'function') {
+        loadMyBookings();
+      } else if (normalized === 'schedule' && typeof grid === 'function') {
+        grid();
+      }
     }
   }
 

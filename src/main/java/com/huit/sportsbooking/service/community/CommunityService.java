@@ -21,6 +21,12 @@ public interface CommunityService {
     MatchView approveJoinRequest(String matchId, String playerId);
     MatchView rejectJoinRequest(String matchId, String playerId);
     MatchView leaveMatch(String matchId);
+    default MatchView leaveMatch(String matchId, String note) {
+        return leaveMatch(matchId);
+    }
+    MatchView cancelLeaveRequest(String matchId);
+    MatchView approveLeaveRequest(String matchId, String playerId);
+    MatchView rejectLeaveRequest(String matchId, String playerId);
     MatchView closeMatch(String matchId);
     List<PlayerRecommendation> recommendPlayers(String sport);
     List<FriendSummary> listFriends();

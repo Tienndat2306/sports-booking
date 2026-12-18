@@ -305,6 +305,11 @@ public class CommunityServiceImpl implements CommunityService {
 
     @Override
     public MatchView leaveMatch(String matchId) {
+        return leaveMatch(matchId, null);
+    }
+
+    @Override
+    public MatchView leaveMatch(String matchId, String note) {
         String userId = UserContext.getCurrentUserId();
         MatchNode match = matches.findById(matchId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kèo"));
@@ -315,17 +320,76 @@ public class CommunityServiceImpl implements CommunityService {
         if (cancelled != null) {
             return toMatchView(matches.findById(matchId).orElse(match), userId);
         }
-        String removed = matches.removeParticipant(matchId, userId);
-        if (removed == null) {
+        if (!matches.hasJoined(matchId, userId)) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Bạn chưa tham gia hoặc gửi yêu cầu cho kèo này");
+        }
+        if ("CLOSED".equals(match.getStatus())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Kèo đã đóng, không thể gửi yêu cầu rời kèo");
+        }
+        String existingLeaveStatus = matches.findLeaveRequestStatus(matchId, userId);
+        if ("PENDING".equals(existingLeaveStatus)) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Bạn đã gửi yêu cầu xin rời kèo, vui lòng chờ chủ kèo xác nhận");
+        }
+        String cleanNote = note == null ? "" : note.trim();
+        if (cleanNote.length() > 200) cleanNote = cleanNote.substring(0, 200);
+        String requested = matches.requestToLeave(matchId, userId, cleanNote);
+        if (requested == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Không thể gửi yêu cầu xin rời kèo lúc này");
         }
         if (match.getHost() != null && match.getHost().getId() != null) {
             String playerName = resolveDisplayName(userId, userId);
-            String title = playerName + " đã rời kèo: " + matchTitle(match);
-            notifyUser(match.getHost().getId(), "MATCH_LEFT", "match-left", title,
-                    Map.of("matchId", matchId, "playerId", userId));
+            String title = playerName + " xin rời kèo: " + matchTitle(match);
+            notifyUser(match.getHost().getId(), "MATCH_LEAVE_REQUESTED", "match-leave-request", title,
+                    Map.of("matchId", matchId, "playerId", userId, "playerName", playerName, "note", cleanNote));
         }
         return toMatchView(matches.findById(matchId).orElse(match), userId);
+    }
+
+    @Override
+    public MatchView cancelLeaveRequest(String matchId) {
+        String userId = UserContext.getCurrentUserId();
+        MatchNode match = matches.findById(matchId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kèo"));
+        String cancelled = matches.cancelPendingLeaveRequest(matchId, userId);
+        if (cancelled == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Bạn không có yêu cầu xin rời kèo nào đang chờ duyệt");
+        }
+        return toMatchView(matches.findById(matchId).orElse(match), userId);
+    }
+
+    @Override
+    public MatchView approveLeaveRequest(String matchId, String playerId) {
+        String hostId = UserContext.getCurrentUserId();
+        MatchNode match = matches.findById(matchId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kèo"));
+        requireHost(match, hostId);
+
+        String approved = matches.approveLeaveRequest(matchId, playerId);
+        if (approved == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Không tìm thấy yêu cầu xin rời kèo đang chờ duyệt của thành viên này");
+        }
+        MatchNode updated = matches.findById(matchId).orElse(match);
+        String title = "Chủ kèo đã đồng ý cho bạn rời kèo: " + matchTitle(updated);
+        notifyUser(playerId, "MATCH_LEAVE_APPROVED", "match-leave-approved", title,
+                Map.of("matchId", matchId, "hostId", hostId));
+        return toMatchView(updated, hostId);
+    }
+
+    @Override
+    public MatchView rejectLeaveRequest(String matchId, String playerId) {
+        String hostId = UserContext.getCurrentUserId();
+        MatchNode match = matches.findById(matchId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy kèo"));
+        requireHost(match, hostId);
+
+        String rejected = matches.rejectLeaveRequest(matchId, playerId);
+        if (rejected == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Không tìm thấy yêu cầu xin rời kèo đang chờ duyệt của thành viên này");
+        }
+        String title = "Chủ kèo chưa đồng ý cho bạn rời kèo: " + matchTitle(match);
+        notifyUser(playerId, "MATCH_LEAVE_REJECTED", "match-leave-rejected", title,
+                Map.of("matchId", matchId, "hostId", hostId));
+        return toMatchView(matches.findById(matchId).orElse(match), hostId);
     }
 
     @Override
@@ -396,12 +460,18 @@ public class CommunityServiceImpl implements CommunityService {
         if (pendingList == null) pendingList = List.of();
         int pendingCount = pendingList.size();
 
+        List<MatchJoinRequestProjection> pendingLeaveList = matches.findPendingLeaveRequests(match.getId());
+        if (pendingLeaveList == null) pendingLeaveList = List.of();
+        int pendingLeaveCount = pendingLeaveList.size();
+
         String myStatus = "NONE";
         if (viewerId != null) {
             if (viewerId.equals(hostId)) {
                 myStatus = "HOST";
             } else if (joinedIdSet.contains(viewerId)) {
-                myStatus = "JOINED";
+                boolean hasPendingLeave = pendingLeaveList.stream()
+                        .anyMatch(r -> viewerId.equals(r.playerId()));
+                myStatus = hasPendingLeave ? "LEAVE_PENDING" : "JOINED";
             } else {
                 String reqStatus = matches.findRequestStatus(match.getId(), viewerId);
                 if ("PENDING".equals(reqStatus)) myStatus = "PENDING";
@@ -410,10 +480,11 @@ public class CommunityServiceImpl implements CommunityService {
         }
 
         boolean isHost = "HOST".equals(myStatus);
-        boolean contactUnlocked = isHost || "JOINED".equals(myStatus);
+        boolean contactUnlocked = isHost || "JOINED".equals(myStatus) || "LEAVE_PENDING".equals(myStatus);
 
         Set<String> allUserIds = new LinkedHashSet<>(joinedIdSet);
         pendingList.forEach(r -> allUserIds.add(r.playerId()));
+        pendingLeaveList.forEach(r -> allUserIds.add(r.playerId()));
         Map<String, UserDocument> userMap = allUserIds.isEmpty() ? Map.of() :
                 userMongo.findAllById(allUserIds).stream()
                         .collect(Collectors.toMap(UserDocument::getId, u -> u, (a, b) -> a));
@@ -469,6 +540,23 @@ public class CommunityServiceImpl implements CommunityService {
                 }).toList()
                 : List.of();
 
+        List<MatchView.LeaveRequestView> pendingLeaveViews = isHost
+                ? pendingLeaveList.stream().map(req -> {
+                    UserDocument doc = userMap.get(req.playerId());
+                    String rName = doc != null && doc.getFullName() != null && !doc.getFullName().isBlank()
+                            ? doc.getFullName()
+                            : (req.playerName() == null || req.playerName().isBlank() ? req.playerId() : req.playerName());
+                    return new MatchView.LeaveRequestView(
+                            req.playerId(),
+                            rName,
+                            extractSkillLevel(doc, sportCode),
+                            req.note(),
+                            req.requestedAt(),
+                            doc != null ? doc.getPhone() : null
+                    );
+                }).toList()
+                : List.of();
+
         String facilityId = null;
         String facilityName = null;
         String facilityAddress = null;
@@ -508,6 +596,10 @@ public class CommunityServiceImpl implements CommunityService {
                 ))
                 .toList();
 
+        PlayerNode hostSummary = match.getHost() != null
+                ? new PlayerNode(match.getHost().getId(), hostName, match.getHost().getCreatedAt())
+                : (hostId != null ? new PlayerNode(hostId, hostName, null) : null);
+
         return new MatchView(
                 match.getId(),
                 match.getTitle(),
@@ -532,11 +624,13 @@ public class CommunityServiceImpl implements CommunityService {
                 facilityName,
                 facilityAddress,
                 match.getCourt(),
-                match.getHost(),
+                hostSummary,
                 hostContact,
                 existingMemberViews,
                 participants,
-                pendingViews
+                pendingViews,
+                pendingLeaveCount,
+                pendingLeaveViews
         );
     }
 

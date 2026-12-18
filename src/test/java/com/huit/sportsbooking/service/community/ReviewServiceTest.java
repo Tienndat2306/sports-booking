@@ -119,4 +119,40 @@ class ReviewServiceTest {
         AppException ex = assertThrows(AppException.class, () -> service.create("BK04", 4, "Lần 2"));
         assertEquals(ErrorCode.INVALID_REQUEST, ex.getErrorCode());
     }
+
+    @Test
+    void createReviewIgnoresCourseReviewsWhenRecalculatingFacilityRating() {
+        BookingDocument booking = new BookingDocument();
+        booking.setId("BK05");
+        booking.setUserId("01JU0001");
+        booking.setCourtId("FAC01-FB-01");
+        booking.setFacilityId("FAC01");
+        booking.setStatus("COMPLETED");
+
+        when(bookings.findById("BK05")).thenReturn(Optional.of(booking));
+        when(reviews.findByBookingId("BK05")).thenReturn(Optional.empty());
+        when(reviews.save(any(ReviewDocument.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ReviewDocument courtRev = new ReviewDocument();
+        courtRev.setFacilityId("FAC01");
+        courtRev.setCourtId("FAC01-FB-01");
+        courtRev.setTargetType("COURT");
+        courtRev.setRating(5);
+
+        ReviewDocument courseRev = new ReviewDocument();
+        courseRev.setFacilityId("FAC01");
+        courseRev.setTargetType("COURSE");
+        courseRev.setRating(1);
+
+        when(reviews.findByCourtIdOrderByCreatedAtDesc("FAC01-FB-01")).thenReturn(List.of(courtRev));
+        when(reviews.findByFacilityId("FAC01")).thenReturn(List.of(courtRev, courseRev));
+
+        service.create("BK05", 5, "Sân tốt");
+
+        org.mockito.ArgumentCaptor<Update> updateCaptor = org.mockito.ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateFirst(any(Query.class), updateCaptor.capture(), eq(FacilityDocument.class));
+        org.bson.Document setDoc = (org.bson.Document) updateCaptor.getValue().getUpdateObject().get("$set");
+        assertEquals(5.0, ((Number) setDoc.get("ratingAvg")).doubleValue(), 0.001);
+        assertEquals(1, ((Number) setDoc.get("ratingCount")).intValue());
+    }
 }

@@ -161,8 +161,22 @@ public class BookingBackgroundWorker {
             log.debug("Bỏ qua quét sb:q:noshow do Redis chưa sẵn sàng: {}", e.getMessage());
         }
 
-        // Quét bổ sung các đơn CONFIRMED đã kết thúc hoàn toàn khung giờ chơi trong MongoDB
+        // Quét bổ sung các đơn CONFIRMED đã quá thời gian ân hạn (startAt + graceMinutes) hoặc đã kết thúc (endAt) trong MongoDB
         try {
+            List<BookingDocument> startedConfirmed = bookingRepo.findByStatusAndStartAtBefore(
+                    BookingStatus.CONFIRMED.name(), now);
+            if (startedConfirmed != null) {
+                for (BookingDocument b : startedConfirmed) {
+                    if (b == null || b.getId() == null || b.getStartAt() == null) continue;
+                    int graceMinutes = (b.getPolicySnapshot() != null && b.getPolicySnapshot().getGraceMinutes() > 0)
+                            ? b.getPolicySnapshot().getGraceMinutes()
+                            : 15;
+                    Instant graceDeadline = b.getStartAt().plus(Duration.ofMinutes(graceMinutes));
+                    if (!now.isBefore(graceDeadline)) {
+                        dueBookingIds.add(b.getId());
+                    }
+                }
+            }
             List<BookingDocument> pastConfirmed = bookingRepo.findByStatusAndEndAtBefore(
                     BookingStatus.CONFIRMED.name(), now);
             if (pastConfirmed != null) {

@@ -172,10 +172,25 @@ public class OwnerCourtService {
             }
         }
         if (chosenSurface == null) throw invalid("Cần khai báo attributes.surface hoặc attributes.floor");
+        boolean isFootball = "FOOTBALL5".equals(sport) || "FOOTBALL7".equals(sport);
+        if (isFootball) {
+            if (Boolean.TRUE.equals(attributes.get("covered"))) {
+                throw invalid("Sân bóng đá không áp dụng mái che");
+            }
+            if (Boolean.FALSE.equals(attributes.get("lighting"))) {
+                throw invalid("Sân bóng đá bắt buộc phải có đèn chiếu sáng (mở ban đêm từ 18:00)");
+            }
+            attributes.put("covered", false);
+            attributes.put("lighting", true);
+        }
         if (request.amenities() == null || request.amenities().size() > 50) throw invalid("amenities là bắt buộc, tối đa 50 mục, có thể gửi []");
+        Set<String> activeAmenities = activeCodes("AMENITY");
         Set<String> amenities = new LinkedHashSet<>();
         for (String value : request.amenities()) amenities.add(code(value));
-        if (!amenities.isEmpty() && !activeCodes("AMENITY").containsAll(amenities)) throw invalid("Tiện ích không tồn tại hoặc đã ngừng áp dụng");
+        if (!amenities.isEmpty() && !activeAmenities.containsAll(amenities)) throw invalid("Tiện ích không tồn tại hoặc đã ngừng áp dụng");
+        if (isFootball && activeAmenities.contains("LIGHTING_NIGHT")) {
+            amenities.add("LIGHTING_NIGHT");
+        }
         CourtDocument data = new CourtDocument();
         data.setSportCode(sport);
         data.setName(text(request.name(), "Tên sân", 150));

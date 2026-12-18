@@ -319,6 +319,11 @@ html[data-theme="dark"] .slot.booked {
   border-color: #fb7185;
   color: #fecdd3;
 }
+html[data-theme="dark"] .slot.busy {
+  background-color: rgba(249, 115, 22, 0.18);
+  border-color: #fb923c;
+  color: #fed7aa;
+}
 html[data-theme="dark"] .slot.playing {
   background: linear-gradient(180deg, rgba(14, 165, 233, 0.26) 0%, rgba(2, 132, 199, 0.22) 100%);
   border-color: #38bdf8;
@@ -680,6 +685,11 @@ html[data-theme="paper"] .slot.booked {
   background-color: #f8dad6;
   border-color: #c25b52;
   color: #6b1d17;
+}
+html[data-theme="paper"] .slot.busy {
+  background-color: #fae6d2;
+  border-color: #c97d3b;
+  color: #6e370a;
 }
 html[data-theme="paper"] .slot.playing {
   background: #e5e0fa;

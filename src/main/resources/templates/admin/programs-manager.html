@@ -36,14 +36,14 @@
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Cơ sở tổ chức</span>
-            <select id="atFacility" class="in mt-1">
+            <select id="atFacility" class="in mt-1 cursor-pointer" onchange="onAdminTourScheduleContextChange(true)">
               <option value="FAC01">FAC01 – PlayCourt Tân Phú</option>
               <option value="FAC02">FAC02 – PlayCourt Tân Bình</option>
             </select>
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Môn thi đấu</span>
-            <select id="atSport" class="in mt-1">
+            <select id="atSport" class="in mt-1 cursor-pointer" onchange="onAdminTourScheduleContextChange(true)">
               <option value="FOOTBALL7">Bóng đá 7 người (Ghép 3 sân 5)</option>
               <option value="FOOTBALL5">Bóng đá 5 người</option>
               <option value="BADMINTON">Cầu lông</option>
@@ -52,16 +52,60 @@
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Ngày khai mạc *</span>
-            <input id="atStartDate" type="date" required class="in mt-1">
+            <input id="atStartDate" type="date" required class="in mt-1 cursor-pointer" onchange="onAdminTourScheduleContextChange(false)">
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Ngày bế mạc</span>
-            <input id="atEndDate" type="date" class="in mt-1">
+            <input id="atEndDate" type="date" class="in mt-1 cursor-pointer" onchange="onAdminTourScheduleContextChange(false)">
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Hạn chốt đăng ký</span>
-            <input id="atDeadline" type="date" class="in mt-1">
+            <input id="atDeadline" type="date" class="in mt-1 cursor-pointer">
           </label>
+
+          <!-- Chọn sân thi đấu & khung giờ giải đấu trực quan (tránh trùng lịch sân) -->
+          <div class="sm:col-span-2 lg:col-span-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-slate-800">Sân thi đấu &amp; Khung giờ giải đấu (kiểm tra trùng lịch thực tế)</div>
+                <p class="text-[11px] text-slate-500">Chọn sân sử dụng và bấm chọn khung giờ trống trong suốt thời gian diễn ra giải.</p>
+              </div>
+              <div class="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-xs">
+                <button id="atModeSlotsBtn" type="button" onclick="setAdminTourTimeMode('SLOTS')"
+                        class="rounded-lg px-2.5 py-1 font-semibold bg-emerald-600 text-white cursor-pointer">Theo khung giờ</button>
+                <button id="atModeAllDayBtn" type="button" onclick="setAdminTourTimeMode('ALL_DAY')"
+                        class="rounded-lg px-2.5 py-1 font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">Cả ngày (06:00–22:00)</button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-semibold text-slate-600">Chọn sân thi đấu (có thể chọn nhiều sân):</div>
+              <div id="atCourtPicker" class="flex flex-wrap gap-1.5 text-xs">
+                <span class="text-slate-400">Đang tải danh sách sân…</span>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-slate-600">Lịch khả dụng theo khung giờ (bấm ô trùng để xem ngày bận)</span>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Trùng đơn đặt</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-indigo-200 bg-indigo-50"></span>Trùng sự kiện / Bảo trì</span>
+                </div>
+              </div>
+              <div id="atSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 min-h-[84px]">
+                <div class="col-span-full py-4 text-center text-xs text-slate-500">Chọn ngày khai mạc &amp; sân thi đấu để xem khung giờ trống.</div>
+              </div>
+            </div>
+
+            <input id="atScheduleText" type="hidden">
+            <div id="atScheduleSummary" class="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs text-slate-700">
+              Chưa chọn khung giờ thi đấu.
+            </div>
+            <div id="atConflictDetail" class="hidden rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"></div>
+          </div>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Số đội tối thiểu để khai mạc *</span>
             <input id="atMinTeams" type="number" min="2" max="64" value="4" required class="in mt-1">
@@ -104,6 +148,38 @@
         </div>
       </form>
 
+      <!-- Bộ lọc Giải đấu kiểu POS: Tìm kiếm (gồm cả tháng cũ), Chọn tháng (mặc định Tháng này) & Trạng thái -->
+      <div class="card !p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="relative flex-1 min-w-[220px] max-w-md">
+            <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"></i>
+            <input id="adminTourSearch" class="in !pl-9" placeholder="Tìm tên giải đấu, đội tham dự, cơ sở… (tự tìm cả tháng cũ)" oninput="renderAdminTournamentList()">
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+              <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng trước" aria-label="Tháng trước" onclick="shiftProgramMonth('adminTour', -1)">
+                <i data-lucide="chevron-left" class="h-4 w-4"></i>
+              </button>
+              <input id="adminTourMonth" type="month" aria-label="Chọn tháng quản lý giải đấu" class="border-x border-slate-100 bg-transparent px-2.5 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer" onchange="onProgramMonthChange('adminTour')">
+              <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng sau" aria-label="Tháng sau" onclick="shiftProgramMonth('adminTour', 1)">
+                <i data-lucide="chevron-right" class="h-4 w-4"></i>
+              </button>
+            </div>
+            <button type="button" id="adminTourThisMonthBtn" class="btn2 !py-2 !px-3 text-xs" onclick="setProgramMonthCurrent('adminTour')">Tháng này</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5" id="adminTourStatusFilters">
+            <button type="button" class="chip on" data-status="ALL" onclick="filterAdminTourStatus('ALL', this)">Tất cả</button>
+            <button type="button" class="chip" data-status="OPEN" onclick="filterAdminTourStatus('OPEN', this)">Đang mở ĐK</button>
+            <button type="button" class="chip" data-status="IN_PROGRESS" onclick="filterAdminTourStatus('IN_PROGRESS', this)">Đang diễn ra</button>
+            <button type="button" class="chip" data-status="COMPLETED" onclick="filterAdminTourStatus('COMPLETED', this)">Đã hoàn tất</button>
+            <button type="button" class="chip" data-status="CANCELED" onclick="filterAdminTourStatus('CANCELED', this)">Đã hủy</button>
+          </div>
+          <div id="adminTourMonthSummary" class="text-xs font-semibold text-slate-600"></div>
+        </div>
+      </div>
+
       <div id="adminTournamentList" class="space-y-4"></div>
     </div>
 
@@ -124,14 +200,14 @@
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Cơ sở học</span>
-            <select id="acFacility" class="in mt-1">
+            <select id="acFacility" class="in mt-1 cursor-pointer" onchange="onAdminCourseScheduleContextChange(true)">
               <option value="FAC01">FAC01 – PlayCourt Tân Phú</option>
               <option value="FAC02">FAC02 – PlayCourt Tân Bình</option>
             </select>
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Môn thể thao</span>
-            <select id="acSport" class="in mt-1">
+            <select id="acSport" class="in mt-1 cursor-pointer" onchange="onAdminCourseScheduleContextChange(true)">
               <option value="FOOTBALL">Bóng đá</option>
               <option value="BADMINTON">Cầu lông</option>
               <option value="VOLLEYBALL">Bóng chuyền</option>
@@ -139,7 +215,7 @@
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Trình độ</span>
-            <select id="acLevel" class="in mt-1">
+            <select id="acLevel" class="in mt-1 cursor-pointer">
               <option value="BEGINNER">Cơ bản</option>
               <option value="INTERMEDIATE">Trung bình</option>
               <option value="ADVANCED">Nâng cao</option>
@@ -147,8 +223,10 @@
             </select>
           </label>
           <label class="block">
-            <span class="text-xs font-semibold text-slate-700">Mã sân học (tùy chọn)</span>
-            <input id="acCourtId" class="in mt-1" placeholder="VD: FAC01-BM-01">
+            <span class="text-xs font-semibold text-slate-700">Sân học thực tế *</span>
+            <select id="acCourtId" class="in mt-1 cursor-pointer" onchange="onAdminCourseScheduleContextChange(false)">
+              <option value="">Đang tải danh sách sân…</option>
+            </select>
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Giáo viên chính *</span>
@@ -182,22 +260,60 @@
             <span class="text-xs font-semibold text-slate-700">Chuyên môn giáo viên phụ</span>
             <input id="acAssistantBio" class="in mt-1" placeholder="VD: Phụ trách rèn thể lực và chỉnh kỹ thuật cơ bản">
           </label>
-          <label class="sm:col-span-2 block">
-            <span class="text-xs font-semibold text-slate-700">Lịch học hàng tuần *</span>
-            <input id="acSchedule" required class="in mt-1" placeholder="VD: Thứ 3 – Thứ 5 – Thứ 7 · 18:00 – 19:30">
-          </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Tổng số buổi *</span>
-            <input id="acSessions" type="number" min="1" max="100" value="12" class="in mt-1">
+            <input id="acSessions" type="number" min="1" max="100" value="12" class="in mt-1" onchange="onAdminCourseScheduleContextChange(false)">
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Ngày khai giảng *</span>
-            <input id="acStartDate" type="date" required class="in mt-1">
+            <input id="acStartDate" type="date" required class="in mt-1 cursor-pointer" onchange="onAdminCourseScheduleContextChange(false)">
           </label>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Ngày kết thúc dự kiến</span>
-            <input id="acEndDate" type="date" class="in mt-1">
+            <input id="acEndDate" type="date" class="in mt-1 cursor-pointer" onchange="onAdminCourseScheduleContextChange(false)">
           </label>
+
+          <!-- Bộ chọn lịch học hàng tuần trực quan (tránh trùng lịch sân) -->
+          <div class="sm:col-span-2 lg:col-span-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div>
+              <div class="text-xs font-bold text-slate-800">Lịch học hàng tuần &amp; Khung giờ dạy (kiểm tra trùng lịch sân thực tế) *</div>
+              <p class="text-[11px] text-slate-500">Chọn các ngày học trong tuần rồi bấm chọn khung giờ trống trên lưới; hệ thống tự kiểm tra toàn bộ các buổi từ ngày khai giảng đến ngày kết thúc.</p>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-semibold text-slate-600">Các thứ học trong tuần:</div>
+              <div id="acWeekdayPicker" class="flex flex-wrap gap-1.5 text-xs">
+                <button type="button" data-dow="MONDAY" class="chip" onclick="toggleAdminCourseWeekday('MONDAY', this)">Thứ 2</button>
+                <button type="button" data-dow="TUESDAY" class="chip on" onclick="toggleAdminCourseWeekday('TUESDAY', this)">Thứ 3</button>
+                <button type="button" data-dow="WEDNESDAY" class="chip" onclick="toggleAdminCourseWeekday('WEDNESDAY', this)">Thứ 4</button>
+                <button type="button" data-dow="THURSDAY" class="chip on" onclick="toggleAdminCourseWeekday('THURSDAY', this)">Thứ 5</button>
+                <button type="button" data-dow="FRIDAY" class="chip" onclick="toggleAdminCourseWeekday('FRIDAY', this)">Thứ 6</button>
+                <button type="button" data-dow="SATURDAY" class="chip on" onclick="toggleAdminCourseWeekday('SATURDAY', this)">Thứ 7</button>
+                <button type="button" data-dow="SUNDAY" class="chip" onclick="toggleAdminCourseWeekday('SUNDAY', this)">Chủ nhật</button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-slate-600">Chọn khung giờ học (bấm 2 mốc để nối liền; bấm ô trùng để xem ngày bận)</span>
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-slate-300 bg-white"></span>Trống tất cả buổi</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-600"></span>Đang chọn</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-rose-300 bg-rose-50"></span>Trùng đơn đặt</span>
+                  <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-indigo-200 bg-indigo-50"></span>Trùng sự kiện / Bảo trì</span>
+                </div>
+              </div>
+              <div id="acSlotGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 min-h-[84px]">
+                <div class="col-span-full py-4 text-center text-xs text-slate-500">Chọn sân học và ngày khai giảng để xem khung giờ trống.</div>
+              </div>
+            </div>
+
+            <input id="acSchedule" type="hidden">
+            <div id="acScheduleSummary" class="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs text-slate-700">
+              Chưa chọn khung giờ học.
+            </div>
+            <div id="acConflictDetail" class="hidden rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"></div>
+          </div>
           <label class="block">
             <span class="text-xs font-semibold text-slate-700">Sĩ số tối thiểu để khai giảng *</span>
             <input id="acMinStudents" type="number" min="1" max="100" value="4" required class="in mt-1">
@@ -219,6 +335,39 @@
           <button type="submit" class="btn">Mở khóa học mới</button>
         </div>
       </form>
+
+      <!-- Bộ lọc Khóa học kiểu POS: Tìm kiếm (gồm cả tháng cũ), Chọn tháng (mặc định Tháng này) & Trạng thái -->
+      <div class="card !p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="relative flex-1 min-w-[220px] max-w-md">
+            <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"></i>
+            <input id="adminCourseSearch" class="in !pl-9" placeholder="Tìm tên khóa học, giáo viên, học viên… (tự tìm cả tháng cũ)" oninput="renderAdminCourseList()">
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
+              <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng trước" aria-label="Tháng trước" onclick="shiftProgramMonth('adminCourse', -1)">
+                <i data-lucide="chevron-left" class="h-4 w-4"></i>
+              </button>
+              <input id="adminCourseMonth" type="month" aria-label="Chọn tháng quản lý khóa học" class="border-x border-slate-100 bg-transparent px-2.5 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer" onchange="onProgramMonthChange('adminCourse')">
+              <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer" title="Tháng sau" aria-label="Tháng sau" onclick="shiftProgramMonth('adminCourse', 1)">
+                <i data-lucide="chevron-right" class="h-4 w-4"></i>
+              </button>
+            </div>
+            <button type="button" id="adminCourseThisMonthBtn" class="btn2 !py-2 !px-3 text-xs" onclick="setProgramMonthCurrent('adminCourse')">Tháng này</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5" id="adminCourseStatusFilters">
+            <button type="button" class="chip on" data-status="ALL" onclick="filterAdminCourseStatus('ALL', this)">Tất cả</button>
+            <button type="button" class="chip" data-status="OPEN" onclick="filterAdminCourseStatus('OPEN', this)">Đang mở ĐK</button>
+            <button type="button" class="chip" data-status="IN_PROGRESS" onclick="filterAdminCourseStatus('IN_PROGRESS', this)">Đang diễn ra</button>
+            <button type="button" class="chip" data-status="COMPLETED" onclick="filterAdminCourseStatus('COMPLETED', this)">Đã hoàn tất</button>
+            <button type="button" class="chip" data-status="CLOSED" onclick="filterAdminCourseStatus('CLOSED', this)">Đã đóng</button>
+            <button type="button" class="chip" data-status="CANCELED" onclick="filterAdminCourseStatus('CANCELED', this)">Đã hủy</button>
+          </div>
+          <div id="adminCourseMonthSummary" class="text-xs font-semibold text-slate-600"></div>
+        </div>
+      </div>
 
       <div id="adminCourseList" class="space-y-4"></div>
     </div>

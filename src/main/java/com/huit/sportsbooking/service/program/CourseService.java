@@ -25,6 +25,7 @@ import java.time.LocalDate;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -40,6 +41,9 @@ public class CourseService {
     private final NotificationMongoRepository notifications;
     private final PaymentCassandraDao paymentDao;
     private final SseHub sseHub;
+
+    @Autowired(required = false)
+    private ScheduleRangeAvailabilityService availabilityService;
 
     public CourseService(
             CourseMongoRepository courses,
@@ -141,13 +145,27 @@ public class CourseService {
         FacilityDocument fac = facilities.findById(req.facilityId().trim())
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy cơ sở thể thao"));
 
+        String courtId = req.courtId() == null ? "" : req.courtId().trim();
+        if (availabilityService != null && !courtId.isBlank()) {
+            java.time.LocalTime[] range = ProgramScheduleBlocker.parseTimeRange(req.scheduleText());
+            Set<java.time.DayOfWeek> weekdays = ProgramScheduleBlocker.parseWeekdays(req.scheduleText());
+            if (range != null) {
+                String conflict = availabilityService.findFirstConflictMessage(
+                        List.of(courtId), start, end, weekdays, range[0], range[1]);
+                if (conflict != null) {
+                    throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED,
+                            "Không thể mở khóa học do trùng lịch sân: " + conflict + ". Vui lòng chọn sân hoặc khung giờ khác.");
+                }
+            }
+        }
+
         CourseDocument.Instructor primary = normalizedInstructors.get(0);
         Instant now = Instant.now();
         CourseDocument doc = new CourseDocument();
         doc.setId(IdGenerator.nextId("COURSE"));
         doc.setFacilityId(fac.getId());
         doc.setFacilityName(fac.getName());
-        doc.setCourtId(req.courtId() == null ? "" : req.courtId().trim());
+        doc.setCourtId(courtId);
         doc.setSportCode(normalizeCourseSport(req.sportCode()));
         doc.setTitle(req.title().trim());
         doc.setDescription(req.description() == null ? "" : req.description().trim());
